@@ -1,0 +1,24 @@
+"""Small helpers shared by scripts."""
+import hashlib
+import numpy as np
+
+
+def rmse(y, p):
+    return float(np.sqrt(np.mean((np.asarray(y, float) - np.asarray(p, float)) ** 2)))
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def md_table(df, digits=4):
+    lines = ["| " + " | ".join(str(c) for c in df.columns) + " |",
+             "|" + "---|" * len(df.columns)]
+    for r in df.itertuples(index=False):
+        cells = [f"{v:.{digits}f}" if isinstance(v, (float, np.floating)) else str(v) for v in r]
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)

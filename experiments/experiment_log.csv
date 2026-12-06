@@ -1,0 +1,3 @@
+run_id,model,data_version,params_json,cv_rmse_mean,cv_rmse_std,val_rmse,test_rmse,test_mae,test_r2,notes
+R01,LinearRegression,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""model"": ""LinearRegression""}",5.4085710243780385,0.16455171698621024,5.414004989589847,,,,baseline linear model
+R02,KNN,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""n_neighbors"": 17}",7.270885933666665,0.220386174225858,7.152496615379371,,,,k chosen by 5-fold CV

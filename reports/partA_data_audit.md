@@ -76,7 +76,7 @@ Computed with Boolean masks and matrix products, no row loops.
 | Mumbai | 51.4955 | 58.1499 | 64.6113 |
 | Pune | 51.6214 | 57.2152 | 67.6938 |
 
-Maximum absolute difference from the pandas tables: percentage 0.00e+00, matrix 1.07e-13 (both below 1e-6).
+Maximum absolute difference from the pandas tables: percentage 0.00e+00, matrix 2.84e-14 (both below 1e-6).
 
 ## Task 7: Exploratory analysis (training set)
 
