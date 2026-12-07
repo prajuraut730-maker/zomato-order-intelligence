@@ -11,6 +11,11 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import r2_score
 from xgboost import XGBRegressor
+import os
+import joblib
+from scipy.stats import randint, uniform
+from sklearn.model_selection import RandomizedSearchCV
+from sklearn.metrics import mean_absolute_error
 
 from src.features import (load_split, get_freq_counts, make_pipeline,
                           eta_validation_split, NUM_COLS, CAT_COLS)
@@ -30,7 +35,7 @@ print("train.csv SHA-256:", DATA_VERSION)
 
 runs = []
 
-
+pipes = {}
 def record(name, pipe, params, notes=""):
     """CV on the full training set + validation-split fit. NEVER touches the test set."""
     cv = cross_validate(pipe, train, train[TARGET], cv=KFOLD,
@@ -43,7 +48,7 @@ def record(name, pipe, params, notes=""):
                      cv_rmse_mean=r.mean(), cv_rmse_std=r.std(), val_rmse=v,
                      test_rmse="", test_mae="", test_r2="", notes=notes))
     print(f"{name}: cv_rmse={r.mean():.3f} (+/-{r.std():.3f}) val_rmse={v:.3f}")
-
+    pipes[runs[-1]["run_id"]] = pipe
 
 # ============ Task 1: framing and baseline ============
 base_mean = train[TARGET].mean()
@@ -233,6 +238,111 @@ out += ["## 5. Tree ensembles", "",
         f"Early stopping (patience 50) was evaluated on the same ETA validation split: **best iteration = "
         f"{best_it}**, validation RMSE = {xgb_val_rmse:.3f} min. Early stopping is used only in this fit; "
         "the cross-validated run uses a fixed tree count.", ""]
+
+# ============ Task 5/6: randomised search (20 sampled configs) on XGBoost ============
+# The grid search for the linear family is the exhaustive search done in Task 4.
+# NO early_stopping_rounds inside any cross-validated estimator.
+dist_xgb = {"model__n_estimators": randint(100, 500),
+            "model__learning_rate": uniform(0.02, 0.18),
+            "model__max_depth": randint(2, 7),
+            "model__subsample": uniform(0.6, 0.4),
+            "model__colsample_bytree": uniform(0.6, 0.4),
+            "model__min_child_weight": randint(1, 10)}
+rs = RandomizedSearchCV(make_pipeline(XGBRegressor(random_state=42, n_jobs=-1), freq, linear=False),
+                        dist_xgb, n_iter=20, cv=KFOLD, random_state=42,
+                        scoring="neg_root_mean_squared_error", n_jobs=1)
+rs.fit(train, train[TARGET])
+print("Randomised search best CV RMSE:", round(-rs.best_score_, 3))
+for params in rs.cv_results_["params"]:                    # log every sampled configuration
+    p = {k.split("__")[1]: (round(float(v), 4) if isinstance(v, (float, np.floating)) else int(v))
+         for k, v in params.items()}
+    record("XGBoost-random", make_pipeline(XGBRegressor(random_state=42, n_jobs=-1, **p), freq,
+           linear=False), p, "randomised search configuration")
+
+# ============ choose the final model WITHOUT the test set ============
+log_df = pd.DataFrame(runs)
+best = log_df.loc[log_df.cv_rmse_mean.idxmin()]
+best_id = best.run_id
+print(f"Chosen: {best_id} ({best.model}) with lowest mean CV RMSE {best.cv_rmse_mean:.3f}")
+
+# ============ test set used ONCE, for the single chosen model ============
+final_pipe = clone(pipes[best_id]).fit(train, train[TARGET])
+pred = final_pipe.predict(test)
+t_rmse = rmse(test[TARGET], pred)
+t_mae = float(mean_absolute_error(test[TARGET], pred))
+t_r2 = float(r2_score(test[TARGET], pred))
+reduction = 100 * (1 - t_rmse / base_rmse)
+print(f"FINAL test RMSE={t_rmse:.3f} MAE={t_mae:.3f} R2={t_r2:.4f} | reduction vs baseline {reduction:.1f}%")
+assert reduction >= 30, "success criterion NOT met"
+runs.append(dict(run_id="FINAL", model=best.model, data_version=DATA_VERSION,
+                 params_json=best.params_json, cv_rmse_mean=best.cv_rmse_mean,
+                 cv_rmse_std=best.cv_rmse_std, val_rmse=best.val_rmse,
+                 test_rmse=t_rmse, test_mae=t_mae, test_r2=t_r2,
+                 notes=f"chosen config {best_id} (lowest mean CV RMSE); refit on the whole training set"))
+
+# ============ Task 7: residual and segment analysis (test set) ============
+res = test[TARGET].to_numpy() - pred
+print(f"Residual mean={res.mean():.3f}, sd={res.std(ddof=1):.3f}")
+seg_rows = []
+for c in sorted(test.city.unique()):
+    mk = (test.city == c).to_numpy()
+    seg_rows.append([f"city: {c}", int(mk.sum()), rmse(test[TARGET][mk], pred[mk]), float(res[mk].std(ddof=1))])
+d = test["distance_km"]
+miss = d.isna().to_numpy()
+bands = {"distance: short (< 2 km)": (~miss) & (d < 2).to_numpy(),
+         "distance: medium (2 to < 5 km)": (~miss) & (d >= 2).to_numpy() & (d < 5).to_numpy(),
+         "distance: long (>= 5 km)": (~miss) & (d >= 5).to_numpy(),
+         "distance missing": miss}
+for name, mk in bands.items():
+    seg_rows.append([name, int(mk.sum()), rmse(test[TARGET][mk], pred[mk]), float(res[mk].std(ddof=1))])
+seg = pd.DataFrame(seg_rows, columns=["segment", "orders", "rmse_min", "residual_sd_min"])
+print(seg.to_string(index=False))
+
+# ============ Task 8: save the artefact ============
+os.makedirs("models", exist_ok=True)
+joblib.dump(final_pipe, "models/eta_pipeline.joblib", compress=3)
+size_mb = os.path.getsize("models/eta_pipeline.joblib") / 1e6
+sha = sha256_file("models/eta_pipeline.joblib")
+loaded = joblib.load("models/eta_pipeline.joblib")
+check5 = loaded.predict(test.head(5))
+assert np.allclose(check5, pred[:5]), "reloaded model disagrees"
+assert size_mb < 25
+print(f"Saved models/eta_pipeline.joblib: {size_mb:.2f} MB | SHA-256 {sha}")
+print("Predictions for 5 test rows:", np.round(check5, 2))
+
+search_tab = log_df[log_df.model == "XGBoost-random"][["run_id", "cv_rmse_mean", "cv_rmse_std", "val_rmse"]]
+out += ["## 6. Validation protocol, tuning and experiment log", "",
+        "No selection used the test set. Models were compared by mean 5-fold CV RMSE on the training set "
+        "(shuffle, seed 42) and by RMSE on the ETA validation split. Tuning: an **exhaustive grid search** "
+        "(13 alphas) for Ridge, Lasso and ElasticNet in section 4, and a **randomised search** (20 sampled "
+        "configurations) for XGBoost below. Every run is in `experiments/experiment_log.csv` "
+        f"({len(runs)} rows including the FINAL row; `data_version` = SHA-256 of data/train.csv = `{DATA_VERSION}`).", "",
+        "### Randomised search results (XGBoost, 20 configurations)", "", md_table(search_tab), "",
+        f"The chosen model is run **{best_id}** ({best.model}), selected by the lowest mean CV RMSE "
+        f"({best.cv_rmse_mean:.3f} min). It was refitted on the whole training set and evaluated once on the test set.", "",
+        "### Final result", "",
+        "| Item | Value |", "|---|---|",
+        f"| Baseline test RMSE (train mean) | {base_rmse:.3f} min |",
+        f"| Target (30 percent lower) | {target_rmse:.3f} min |",
+        f"| FINAL test RMSE | {t_rmse:.3f} min |",
+        f"| FINAL test MAE | {t_mae:.3f} min |",
+        f"| FINAL test R-squared | {t_r2:.4f} |",
+        f"| Reduction vs baseline | {reduction:.1f} percent |",
+        f"| Success criterion met? | {'Yes' if reduction >= 30 else 'No'} |", "",
+        "## 7. Residual and segment analysis (test set)", "",
+        f"Residual = actual minus predicted: mean = {res.mean():.3f} min, standard deviation = {res.std(ddof=1):.3f} min.", "",
+        "Distance bands: short < 2 km, medium 2 to < 5 km, long >= 5 km. Orders with missing distance_km "
+        "fall in no band and are reported separately.", "",
+        md_table(seg), "",
+        "(Write in your own words: does the error spread grow with distance in your table? What does that mean "
+        "for how the estimate is shown, for example as a range? Add one sentence in business language "
+        "('a typical estimate is off by X minutes') and two sentences on limitations, naming the least reliable segment.)", "",
+        "## 8. Saved artefact", "",
+        f"- File: `models/eta_pipeline.joblib` ({size_mb:.2f} MB, saved with joblib compress=3).",
+        f"- SHA-256: `{sha}`",
+        "- Reloaded and used to predict five rows of data/test.csv; predictions match the in-memory model.",
+        "- Security note: a pickled model file must never be loaded from an untrusted source, because "
+        "loading it can run arbitrary code.", ""]
 # ==== NEW SECTIONS AND RUNS GO ABOVE THIS LINE ====
 
 with open(REPORT, "w") as f:

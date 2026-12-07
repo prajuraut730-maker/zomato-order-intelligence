@@ -117,3 +117,73 @@ All fits below use the one ETA validation split (80/20 random split of the train
 
 Early stopping (patience 50) was evaluated on the same ETA validation split: **best iteration = 168**, validation RMSE = 5.501 min. Early stopping is used only in this fit; the cross-validated run uses a fixed tree count.
 
+## 6. Validation protocol, tuning and experiment log
+
+No selection used the test set. Models were compared by mean 5-fold CV RMSE on the training set (shuffle, seed 42) and by RMSE on the ETA validation split. Tuning: an **exhaustive grid search** (13 alphas) for Ridge, Lasso and ElasticNet in section 4, and a **randomised search** (20 sampled configurations) for XGBoost below. Every run is in `experiments/experiment_log.csv` (28 rows including the FINAL row; `data_version` = SHA-256 of data/train.csv = `6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411`).
+
+### Randomised search results (XGBoost, 20 configurations)
+
+| run_id | cv_rmse_mean | cv_rmse_std | val_rmse |
+|---|---|---|---|
+| R08 | 5.8410 | 0.2103 | 5.7929 |
+| R09 | 5.5679 | 0.1995 | 5.5552 |
+| R10 | 5.5156 | 0.1781 | 5.4968 |
+| R11 | 5.6634 | 0.1827 | 5.6705 |
+| R12 | 5.6865 | 0.2006 | 5.6642 |
+| R13 | 5.8935 | 0.2003 | 5.8400 |
+| R14 | 5.7737 | 0.1989 | 5.7250 |
+| R15 | 5.6303 | 0.1837 | 5.5875 |
+| R16 | 5.5748 | 0.1913 | 5.5760 |
+| R17 | 5.6612 | 0.2015 | 5.6771 |
+| R18 | 5.9829 | 0.1739 | 6.0097 |
+| R19 | 5.7406 | 0.1629 | 5.7276 |
+| R20 | 5.7150 | 0.1687 | 5.7112 |
+| R21 | 5.5501 | 0.1785 | 5.5394 |
+| R22 | 5.5718 | 0.1841 | 5.5369 |
+| R23 | 5.5274 | 0.1848 | 5.4770 |
+| R24 | 5.7669 | 0.1663 | 5.8077 |
+| R25 | 5.6918 | 0.1935 | 5.7023 |
+| R26 | 5.5507 | 0.1977 | 5.5552 |
+| R27 | 5.8293 | 0.1842 | 5.8223 |
+
+The chosen model is run **R04** (Lasso), selected by the lowest mean CV RMSE (5.405 min). It was refitted on the whole training set and evaluated once on the test set.
+
+### Final result
+
+| Item | Value |
+|---|---|
+| Baseline test RMSE (train mean) | 14.750 min |
+| Target (30 percent lower) | 10.325 min |
+| FINAL test RMSE | 5.569 min |
+| FINAL test MAE | 4.152 min |
+| FINAL test R-squared | 0.8574 |
+| Reduction vs baseline | 62.2 percent |
+| Success criterion met? | Yes |
+
+## 7. Residual and segment analysis (test set)
+
+Residual = actual minus predicted: mean = 0.012 min, standard deviation = 5.570 min.
+
+Distance bands: short < 2 km, medium 2 to < 5 km, long >= 5 km. Orders with missing distance_km fall in no band and are reported separately.
+
+| segment | orders | rmse_min | residual_sd_min |
+|---|---|---|---|
+| city: Bengaluru | 518 | 5.3196 | 5.3247 |
+| city: Delhi | 450 | 5.4157 | 5.4183 |
+| city: Hyderabad | 426 | 5.4205 | 5.4266 |
+| city: Mumbai | 525 | 5.4102 | 5.4114 |
+| city: Pune | 473 | 6.2457 | 6.2447 |
+| distance: short (< 2 km) | 535 | 4.1948 | 4.1968 |
+| distance: medium (2 to < 5 km) | 1076 | 4.7728 | 4.7749 |
+| distance: long (>= 5 km) | 690 | 5.6772 | 5.6803 |
+| distance missing | 91 | 14.0750 | 14.1517 |
+
+(Write in your own words: does the error spread grow with distance in your table? What does that mean for how the estimate is shown, for example as a range? Add one sentence in business language ('a typical estimate is off by X minutes') and two sentences on limitations, naming the least reliable segment.)
+
+## 8. Saved artefact
+
+- File: `models/eta_pipeline.joblib` (0.00 MB, saved with joblib compress=3).
+- SHA-256: `2178289070a01fc0301ffbe5e5087e9caf61ef8633c61f0d6beb50c32c44ee85`
+- Reloaded and used to predict five rows of data/test.csv; predictions match the in-memory model.
+- Security note: a pickled model file must never be loaded from an untrusted source, because loading it can run arbitrary code.
+
