@@ -1,3 +1,8 @@
 run_id,model,data_version,params_json,cv_rmse_mean,cv_rmse_std,val_rmse,test_rmse,test_mae,test_r2,notes
 R01,LinearRegression,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""model"": ""LinearRegression""}",5.4085710243780385,0.16455171698621024,5.414004989589847,,,,baseline linear model
 R02,KNN,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""n_neighbors"": 17}",7.270885933666665,0.220386174225858,7.152496615379371,,,,k chosen by 5-fold CV
+R03,Ridge,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""alpha"": 1.0}",5.408563526408144,0.1645562160860803,5.413383929139575,,,,alpha chosen by exhaustive grid search (13 values)
+R04,Lasso,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""alpha"": 0.01}",5.405064178437085,0.16508766245606296,5.407065952999757,,,,alpha chosen by exhaustive grid search (13 values)
+R05,ElasticNet,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""alpha"": 0.001}",5.408426114305326,0.16453881671126605,5.411397168182288,,,,alpha chosen by exhaustive grid search (13 values)
+R06,RandomForest,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""min_samples_leaf"": 10, ""n_estimators"": 200}",5.877460882825501,0.1541637086867027,5.82775304968635,,,,untuned reference forest
+R07,XGBoost,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""colsample_bytree"": 0.8, ""learning_rate"": 0.05, ""max_depth"": 4, ""n_estimators"": 169, ""subsample"": 0.8}",5.550519140532974,0.18462704421888673,5.500888987743838,,,,tree count from early stopping on the ETA validation split

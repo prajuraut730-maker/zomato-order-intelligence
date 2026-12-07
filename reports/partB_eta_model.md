@@ -61,3 +61,59 @@ Numeric features are standardised; baseline categories (dropped by `drop='first'
 | num__distance_km | 11.2400 | +11.24 min per 1 standard deviation of distance_km (+4.146 min per original unit) |
 | cat__weather_rain | 5.8230 | orders with weather = rain take +5.82 min versus the baseline category weather = clear, other features equal |
 
+## 4. Regularisation
+
+Penalty strength chosen by exhaustive grid search with 5-fold CV (shuffle, seed 42) over 13 log-spaced values from 1e-4 to 100 (ElasticNet uses l1_ratio = 0.5). Mean CV RMSE per alpha:
+
+| alpha | Ridge_cv_rmse | Lasso_cv_rmse | ElasticNet_cv_rmse |
+|---|---|---|---|
+| 0.0001 | 5.4086 | 5.4085 | 5.4085 |
+| 0.0003162 | 5.4086 | 5.4084 | 5.4085 |
+| 0.001 | 5.4086 | 5.4080 | 5.4084 |
+| 0.003162 | 5.4086 | 5.4069 | 5.4095 |
+| 0.01 | 5.4086 | 5.4051 | 5.4224 |
+| 0.03162 | 5.4086 | 5.4099 | 5.4992 |
+| 0.1 | 5.4086 | 5.4606 | 5.7338 |
+| 0.3162 | 5.4086 | 5.7786 | 6.2092 |
+| 1 | 5.4086 | 6.4877 | 7.6168 |
+| 3.162 | 5.4086 | 8.6740 | 10.6956 |
+| 10 | 5.4096 | 13.5031 | 13.6479 |
+| 31.62 | 5.4183 | 14.5551 | 14.5551 |
+| 100 | 5.4715 | 14.5551 | 14.5551 |
+
+Chosen alphas: Ridge = 1, Lasso = 0.01, ElasticNet = 0.001.
+
+With the chosen Lasso alpha, **11 of 30** coefficients are exactly zero: num__items, num__hour_sin, num__rating, num__rest_freq, cat__city_Delhi, cat__city_Mumbai, cat__city_Pune, cat__payment_mode_cod, cat__payment_mode_wallet, cat__cuisine_Pizza, cat__distance_band_medium. A zeroed dummy means that level is no different from its baseline category.
+
+**Why Lasso can zero coefficients and Ridge cannot:** (write this in your own words: the L1 penalty has a sharp corner at zero, so the optimum can land exactly on zero, while the L2 penalty only shrinks coefficients smoothly towards zero without reaching it.)
+
+## 5. Tree ensembles
+
+All fits below use the one ETA validation split (80/20 random split of the training set, seed 42).
+
+### Random forest (200 trees, min_samples_leaf = 10, fitted on the 80 percent part)
+
+| Measure | R-squared |
+|---|---|
+| Out-of-bag | 0.8363 |
+| ETA validation split (20 percent) | 0.8341 |
+| Test set (reporting figure only) | 0.8304 |
+
+(Write your comparison of the OOB and validation figures in your own words.)
+
+### Random forest: five most important features by two methods
+
+| rank | impurity_feature | impurity_importance | permutation_feature | permutation_rmse_increase_min |
+|---|---|---|---|---|
+| 1 | distance_km | 0.6956 | distance_km | 9.8484 |
+| 2 | avg_prep_min | 0.1294 | avg_prep_min | 2.8517 |
+| 3 | dist_x_rain | 0.0579 | dist_x_rain | 1.3881 |
+| 4 | rider_load | 0.0276 | peak | 0.6989 |
+| 5 | peak | 0.0245 | rider_load | 0.6722 |
+
+(Permutation importance was measured on the ETA validation split, 5 repeats. Write one sentence on why the two rankings may disagree, for example impurity importance is computed from training splits and can favour features with many split points or correlated features, while permutation importance measures the actual loss in accuracy on held-out data.)
+
+### XGBoost with early stopping
+
+Early stopping (patience 50) was evaluated on the same ETA validation split: **best iteration = 168**, validation RMSE = 5.501 min. Early stopping is used only in this fit; the cross-validated run uses a fixed tree count.
+

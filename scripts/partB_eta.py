@@ -5,6 +5,12 @@ from sklearn.base import clone
 from sklearn.linear_model import LinearRegression
 from sklearn.model_selection import KFold, cross_validate, cross_val_score
 from sklearn.neighbors import KNeighborsRegressor
+from sklearn.linear_model import Ridge, Lasso, ElasticNet
+from sklearn.model_selection import GridSearchCV
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.inspection import permutation_importance
+from sklearn.metrics import r2_score
+from xgboost import XGBRegressor
 
 from src.features import (load_split, get_freq_counts, make_pipeline,
                           eta_validation_split, NUM_COLS, CAT_COLS)
@@ -134,6 +140,99 @@ out += ["## 3. Linear regression and kNN", "",
         + ", ".join(f"{c} = {v}" for c, v in baseline_cat.items()) + ".", "",
         md_table(top3), ""]
 
+# ============ Task 4: regularisation (exhaustive grid search, 13 log-spaced alphas) ============
+ALPHAS = np.logspace(-4, 2, 13)
+reg_models = {"Ridge": Ridge(),
+              "Lasso": Lasso(max_iter=20000),
+              "ElasticNet": ElasticNet(l1_ratio=0.5, max_iter=20000)}
+grid_tab = pd.DataFrame({"alpha": [f"{a:.4g}" for a in ALPHAS]})
+best_alpha = {}
+for name, est in reg_models.items():
+    gs = GridSearchCV(make_pipeline(est, freq, linear=True), {"model__alpha": ALPHAS},
+                      cv=KFOLD, scoring="neg_root_mean_squared_error")
+    gs.fit(train, train[TARGET])
+    grid_tab[name + "_cv_rmse"] = -gs.cv_results_["mean_test_score"]
+    best_alpha[name] = float(gs.best_params_["model__alpha"])
+    print(f"{name}: best alpha = {best_alpha[name]:.4g}")
+    record(name, make_pipeline(clone(est).set_params(alpha=best_alpha[name]), freq, linear=True),
+           {"alpha": best_alpha[name]}, "alpha chosen by exhaustive grid search (13 values)")
+
+lasso_pipe = make_pipeline(Lasso(alpha=best_alpha["Lasso"], max_iter=20000),
+                           freq, linear=True).fit(train, train[TARGET])
+lnames = lasso_pipe.named_steps["prep"].get_feature_names_out()
+lcoef = lasso_pipe.named_steps["model"].coef_
+zeroed = [n for n, c in zip(lnames, lcoef) if c == 0]
+print(f"Lasso zeroes {len(zeroed)} of {len(lcoef)} coefficients")
+
+out += ["## 4. Regularisation", "",
+        "Penalty strength chosen by exhaustive grid search with 5-fold CV (shuffle, seed 42) over 13 "
+        "log-spaced values from 1e-4 to 100 (ElasticNet uses l1_ratio = 0.5). Mean CV RMSE per alpha:", "",
+        md_table(grid_tab), "",
+        "Chosen alphas: " + ", ".join(f"{k} = {v:.4g}" for k, v in best_alpha.items()) + ".", "",
+        f"With the chosen Lasso alpha, **{len(zeroed)} of {len(lcoef)}** coefficients are exactly zero: "
+        + (", ".join(zeroed) if zeroed else "none") + ". "
+        "A zeroed dummy means that level is no different from its baseline category.", "",
+        "**Why Lasso can zero coefficients and Ridge cannot:** (write this in your own words: the L1 "
+        "penalty has a sharp corner at zero, so the optimum can land exactly on zero, while the L2 "
+        "penalty only shrinks coefficients smoothly towards zero without reaching it.)", ""]
+
+# ============ Task 5: random forest (OOB) and XGBoost (early stopping) ============
+rf_pipe = make_pipeline(RandomForestRegressor(n_estimators=200, min_samples_leaf=10, oob_score=True,
+                                              n_jobs=-1, random_state=42), freq, linear=False)
+rf_pipe.fit(tr_fit, tr_fit[TARGET])
+rf = rf_pipe.named_steps["model"]
+oob_r2 = float(rf.oob_score_)
+val_r2 = float(r2_score(val[TARGET], rf_pipe.predict(val)))
+test_r2_rf = float(r2_score(test[TARGET], rf_pipe.predict(test)))   # reporting figure only
+print(f"RF OOB R2 = {oob_r2:.4f} | ETA validation R2 = {val_r2:.4f} | test R2 (reporting) = {test_r2_rf:.4f}")
+record("RandomForest", make_pipeline(RandomForestRegressor(n_estimators=200, min_samples_leaf=10,
+       n_jobs=-1, random_state=42), freq, linear=False),
+       {"n_estimators": 200, "min_samples_leaf": 10}, "untuned reference forest")
+
+fnames = [n.split("__", 1)[1] for n in rf_pipe.named_steps["prep"].get_feature_names_out()]
+imp = pd.Series(rf.feature_importances_, index=fnames).sort_values(ascending=False).head(5)
+Xv = rf_pipe[:-1].transform(val)
+pi = permutation_importance(rf, Xv, val[TARGET], n_repeats=5, random_state=42, n_jobs=-1,
+                            scoring="neg_root_mean_squared_error")
+perm = pd.Series(pi.importances_mean, index=fnames).sort_values(ascending=False).head(5)
+imp_tab = pd.DataFrame({"rank": range(1, 6),
+                        "impurity_feature": imp.index, "impurity_importance": imp.values,
+                        "permutation_feature": perm.index, "permutation_rmse_increase_min": perm.values})
+
+xgb_pipe = make_pipeline(XGBRegressor(n_estimators=2000, learning_rate=0.05, max_depth=4,
+                                      subsample=0.8, colsample_bytree=0.8, early_stopping_rounds=50,
+                                      random_state=42, n_jobs=-1), freq, linear=False)
+pre = xgb_pipe[:-1]
+Xtr_x = pre.fit_transform(tr_fit)
+Xva_x = pre.transform(val)
+xgbm = xgb_pipe.named_steps["model"]
+xgbm.fit(Xtr_x, tr_fit[TARGET], eval_set=[(Xva_x, val[TARGET])], verbose=False)
+best_it = int(xgbm.best_iteration)
+xgb_val_rmse = rmse(val[TARGET], xgbm.predict(Xva_x))
+print(f"XGBoost best iteration = {best_it} | validation RMSE = {xgb_val_rmse:.3f}")
+# early stopping is used ONLY in the fit above; the cross-validated run has a fixed tree count
+record("XGBoost", make_pipeline(XGBRegressor(n_estimators=best_it + 1, learning_rate=0.05, max_depth=4,
+       subsample=0.8, colsample_bytree=0.8, random_state=42, n_jobs=-1), freq, linear=False),
+       {"n_estimators": best_it + 1, "learning_rate": 0.05, "max_depth": 4,
+        "subsample": 0.8, "colsample_bytree": 0.8}, "tree count from early stopping on the ETA validation split")
+
+out += ["## 5. Tree ensembles", "",
+        "All fits below use the one ETA validation split (80/20 random split of the training set, seed 42).", "",
+        "### Random forest (200 trees, min_samples_leaf = 10, fitted on the 80 percent part)", "",
+        "| Measure | R-squared |", "|---|---|",
+        f"| Out-of-bag | {oob_r2:.4f} |", f"| ETA validation split (20 percent) | {val_r2:.4f} |",
+        f"| Test set (reporting figure only) | {test_r2_rf:.4f} |", "",
+        "(Write your comparison of the OOB and validation figures in your own words.)", "",
+        "### Random forest: five most important features by two methods", "",
+        md_table(imp_tab), "",
+        "(Permutation importance was measured on the ETA validation split, 5 repeats. Write one sentence "
+        "on why the two rankings may disagree, for example impurity importance is computed from training "
+        "splits and can favour features with many split points or correlated features, while permutation "
+        "importance measures the actual loss in accuracy on held-out data.)", "",
+        "### XGBoost with early stopping", "",
+        f"Early stopping (patience 50) was evaluated on the same ETA validation split: **best iteration = "
+        f"{best_it}**, validation RMSE = {xgb_val_rmse:.3f} min. Early stopping is used only in this fit; "
+        "the cross-validated run uses a fixed tree count.", ""]
 # ==== NEW SECTIONS AND RUNS GO ABOVE THIS LINE ====
 
 with open(REPORT, "w") as f:
