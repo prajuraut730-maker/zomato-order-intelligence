@@ -16,6 +16,15 @@ from xgboost import XGBClassifier
 from src.features import (CAT_COLS, NUM_COLS, build_features, get_freq_counts, load_split,
                           make_pipeline, make_preprocessor)
 from src.utils import md_table
+import json
+import os
+import joblib
+import shap
+from sklearn.base import clone
+from sklearn.metrics import average_precision_score
+from sklearn.model_selection import cross_val_predict
+from sklearn.tree import DecisionTreeClassifier, export_text
+from src.utils import sha256_file
 
 np.random.seed(42)
 TARGET = "cancelled"
@@ -179,7 +188,124 @@ out += ["## 12. Resampling inside the validation loop", "",
          "still decides." if near_tie else "The gap is larger than one fold standard deviation, so it is a clear win."), "",
         "(Write in your own words which approach you pick, how the options compare on recall versus precision, "
         "and why PR-AUC is the pick criterion.)", ""]
+# ============ Task 13: decision tree, pruning, hand-computed Gini ============
+def pr_auc(y, p):
+    return float(average_precision_score(y, p))
 
+tree_full = make_pipeline(DecisionTreeClassifier(criterion="gini", random_state=42), freq, linear=False).fit(train, y_tr)
+tree_pruned = make_pipeline(DecisionTreeClassifier(criterion="gini", max_depth=4, min_samples_leaf=40,
+                                                   random_state=42), freq, linear=False).fit(train, y_tr)
+rows = []
+for nm, t in [("unpruned (no depth limit)", tree_full), ("pruned (max_depth=4, min_samples_leaf=40)", tree_pruned)]:
+    a, b = pr_auc(y_tr, t.predict_proba(train)[:, 1]), pr_auc(y_te, t.predict_proba(test)[:, 1])
+    rows.append([nm, t.named_steps["model"].get_depth(), a, b, a - b])
+tree_tab = pd.DataFrame(rows, columns=["tree", "depth", "train PR-AUC", "test PR-AUC", "train-test gap"])
+print(tree_tab.to_string(index=False))
+
+p1 = y_tr.mean()
+gini_hand = 1 - (p1 ** 2 + (1 - p1) ** 2)                    # 1 - sum of squared class proportions
+gini_lib = float(tree_pruned.named_steps["model"].tree_.impurity[0])
+assert abs(gini_hand - gini_lib) < 1e-9
+print(f"Root Gini by hand = {gini_hand:.10f} | library = {gini_lib:.10f} (assert passed)")
+tnames = [n.split("__", 1)[1] for n in tree_pruned.named_steps["prep"].get_feature_names_out()]
+rules = export_text(tree_pruned.named_steps["model"], feature_names=tnames, max_depth=4)
+
+out += ["## 13. Interpretable tree and pruning", "", md_table(tree_tab), "",
+        f"Root Gini impurity by hand: 1 - ({1 - p1:.6f}^2 + {p1:.6f}^2) = {gini_hand:.10f}; library root "
+        f"impurity = {gini_lib:.10f}; assertion within 1e-9 passed.", "",
+        "(Write in your own words how pruning changed the train-test gap and why.)", "",
+        "### Pruned tree rules (depth at most 4)", "", "```", rules, "```", ""]
+
+# ============ Task 14: threshold by business cost (out-of-fold, training set only) ============
+FN_COST, FP_COST = 120, 15
+assert best_name.startswith("(e)"), "this block assumes the XGBoost approach won; tell your mentor/assistant"
+chosen = approaches[best_name]
+
+def cost_per_1000(y, pred):
+    fn = int(((y == 1) & (pred == 0)).sum())
+    fp = int(((y == 0) & (pred == 1)).sum())
+    return (FN_COST * fn + FP_COST * fp) / len(y) * 1000
+
+oof = cross_val_predict(clone(chosen), train, y_tr, cv=SKF, method="predict_proba")[:, 1]
+thrs = np.round(np.arange(0.05, 0.9501, 0.01), 2)
+costs = np.array([cost_per_1000(y_tr, (oof >= t).astype(int)) for t in thrs])
+best_thr = float(thrs[int(np.argmin(costs))])                # lowest cost; ties -> lowest threshold
+print(f"Chosen threshold (lowest out-of-fold cost) = {best_thr:.2f} | cost {costs.min():.1f} INR per 1,000 orders")
+
+final_pipe = clone(chosen).fit(train, y_tr)
+p_te = final_pipe.predict_proba(test)[:, 1]
+res_rows = []
+for label, thr in [(f"chosen threshold {best_thr:.2f}", best_thr), ("default 0.50", 0.5)]:
+    pred = (p_te >= thr).astype(int)
+    tn, fp, fn, tp = confusion_matrix(y_te, pred, labels=[0, 1]).ravel()
+    res_rows.append([label, cost_per_1000(y_te, pred), tp / (tp + fn), tp / (tp + fp) if (tp + fp) else 0.0,
+                     int(tn), int(fp), int(fn), int(tp)])
+thr_tab = pd.DataFrame(res_rows, columns=["threshold", "cost INR per 1,000 orders", "recall", "precision",
+                                          "TN", "FP", "FN", "TP"])
+print(thr_tab.to_string(index=False))
+os.makedirs("models", exist_ok=True)
+with open("models/cancel_threshold.json", "w") as f:
+    json.dump({"threshold": best_thr, "fn_cost_inr": FN_COST, "fp_cost_inr": FP_COST,
+               "chosen_on": "training out-of-fold predictions", "model": best_name}, f, indent=1)
+
+sweep = pd.DataFrame({"threshold": thrs, "cost per 1,000 orders": costs})
+out += ["## 14. Threshold tuning by business cost", "",
+        f"Costs: a missed cancellation (false negative) costs INR {FN_COST}; a flag on an order that would have "
+        f"been completed (false positive) costs INR {FP_COST}. Cost per 1,000 orders = "
+        f"({FN_COST} x FN + {FP_COST} x FP) / orders x 1,000. Out-of-fold probabilities of the chosen approach "
+        f"({best_name}) on the **training set** were swept from 0.05 to 0.95 in steps of 0.01.", "",
+        f"**Chosen threshold: {best_thr:.2f}** (saved in `models/cancel_threshold.json`). "
+        "It was chosen on training out-of-fold predictions only.", "",
+        "Test-set results at the fixed threshold and at 0.5:", "", md_table(thr_tab), "",
+        "Every 5th threshold of the sweep (the full sweep is computed by the script):", "",
+        md_table(sweep.iloc[::5]), "",
+        "(Write in your own words what the cost table says: how much the cost-based threshold saves compared with 0.5.)", ""]
+
+# ============ Task 15: SHAP (tree explainer on the XGBoost model) ============
+xgb_model = final_pipe.named_steps["model"]
+assert isinstance(xgb_model, XGBClassifier)
+Xte = final_pipe[:-1].transform(test)
+fn_ = [n.split("__", 1)[1] for n in final_pipe.named_steps["prep"].get_feature_names_out()]
+expl = shap.TreeExplainer(xgb_model)
+sv = np.asarray(expl.shap_values(Xte))
+base = float(np.ravel(expl.expected_value)[0])
+margin = xgb_model.predict(Xte, output_margin=True)          # raw log-odds output, not the probability
+g = pd.Series(np.abs(sv).mean(axis=0), index=fn_).sort_values(ascending=False).head(5)
+glob = pd.DataFrame({"rank": range(1, 6), "feature": g.index, "mean |SHAP| (log-odds)": g.values})
+
+idx = {"highest predicted risk": int(np.argmax(p_te)),
+       "near the median": int(np.argmin(np.abs(p_te - np.median(p_te)))),
+       "lowest predicted risk": int(np.argmin(p_te))}
+shap_rows, shap_notes = [], []
+for label, i in idx.items():
+    total = base + sv[i].sum()
+    assert abs(total - margin[i]) < 1e-4, f"SHAP additivity failed for {label}"
+    top3 = np.argsort(-np.abs(sv[i]))[:3]
+    contrib = "; ".join(f"{fn_[j]} {sv[i][j]:+.3f}" for j in top3)
+    shap_rows.append([label, int(test['order_id'].iloc[i]), p_te[i], base, contrib, margin[i]])
+    shap_notes.append(f"- **{label}** (order {int(test['order_id'].iloc[i])}, probability {p_te[i]:.3f}): "
+                      f"main drivers are {contrib}. (Write your own one-sentence reading for an operations manager.)")
+    print(f"SHAP additivity OK for '{label}': base {base:.4f} + sum {sv[i].sum():.4f} = {total:.4f} vs margin {margin[i]:.4f}")
+shap_tab = pd.DataFrame(shap_rows, columns=["order", "order_id", "predicted probability", "base value",
+                                            "top 3 contributions (log-odds)", "raw margin"])
+out += ["## 15. Explanation with SHAP", "",
+        "SHAP values from `shap.TreeExplainer` on the XGBoost model, computed on the test orders. For XGBoost the "
+        "raw output is the log-odds margin (`predict(X, output_margin=True)`), so the check is: base value + sum of "
+        "SHAP values = margin, within 1e-4. It passed for all three orders.", "",
+        "### Global importance: five features with the highest mean absolute SHAP value", "", md_table(glob), "",
+        "### Three test orders", "", md_table(shap_tab), ""] + shap_notes + [""]
+
+# ============ Task 16: save the artefacts ============
+joblib.dump(final_pipe, "models/cancel_pipeline.joblib", compress=3)
+size_mb = os.path.getsize("models/cancel_pipeline.joblib") / 1e6
+sha = sha256_file("models/cancel_pipeline.joblib")
+assert size_mb < 25
+assert joblib.load("models/cancel_pipeline.joblib").steps[0][0] == "features"
+print(f"Saved models/cancel_pipeline.joblib: {size_mb:.2f} MB | SHA-256 {sha}")
+out += ["## 16. Saved artefacts", "",
+        f"- `models/cancel_pipeline.joblib` ({size_mb:.2f} MB; first step `build_features`); SHA-256 `{sha}`.",
+        "- `models/cancel_threshold.json` holds the cost-chosen threshold.",
+        "- Security note: never load a pickled model from an untrusted source.", ""]
 # ==== NEW SECTIONS GO ABOVE THIS LINE ====
 
 with open(REPORT, "w") as f:

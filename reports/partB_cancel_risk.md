@@ -86,3 +86,137 @@ The gap is **smaller than one fold standard deviation, so this is a near-tie**; 
 
 (Write in your own words which approach you pick, how the options compare on recall versus precision, and why PR-AUC is the pick criterion.)
 
+## 13. Interpretable tree and pruning
+
+| tree | depth | train PR-AUC | test PR-AUC | train-test gap |
+|---|---|---|---|---|
+| unpruned (no depth limit) | 21 | 1.0000 | 0.0784 | 0.9216 |
+| pruned (max_depth=4, min_samples_leaf=40) | 4 | 0.2145 | 0.2150 | -0.0005 |
+
+Root Gini impurity by hand: 1 - (0.934574^2 + 0.065426^2) = 0.1222916096; library root impurity = 0.1222916096; assertion within 1e-9 passed.
+
+(Write in your own words how pruning changed the train-test gap and why.)
+
+### Pruned tree rules (depth at most 4)
+
+```
+|--- distance_km <= 1.52
+|   |--- payment_mode_cod <= 0.50
+|   |   |--- order_value_inr <= 0.02
+|   |   |   |--- rider_load <= 0.36
+|   |   |   |   |--- class: 0
+|   |   |   |--- rider_load >  0.36
+|   |   |   |   |--- class: 0
+|   |   |--- order_value_inr >  0.02
+|   |   |   |--- rider_load <= 1.07
+|   |   |   |   |--- class: 0
+|   |   |   |--- rider_load >  1.07
+|   |   |   |   |--- class: 0
+|   |--- payment_mode_cod >  0.50
+|   |   |--- rider_load <= 1.78
+|   |   |   |--- order_value_inr <= 0.05
+|   |   |   |   |--- class: 0
+|   |   |   |--- order_value_inr >  0.05
+|   |   |   |   |--- class: 0
+|   |   |--- rider_load >  1.78
+|   |   |   |--- order_value_inr <= -0.10
+|   |   |   |   |--- class: 0
+|   |   |   |--- order_value_inr >  -0.10
+|   |   |   |   |--- class: 1
+|--- distance_km >  1.52
+|   |--- rider_load <= 0.36
+|   |   |--- payment_mode_cod <= 0.50
+|   |   |   |--- order_value_inr <= -0.00
+|   |   |   |   |--- class: 0
+|   |   |   |--- order_value_inr >  -0.00
+|   |   |   |   |--- class: 0
+|   |   |--- payment_mode_cod >  0.50
+|   |   |   |--- order_value_inr <= -0.16
+|   |   |   |   |--- class: 0
+|   |   |   |--- order_value_inr >  -0.16
+|   |   |   |   |--- class: 0
+|   |--- rider_load >  0.36
+|   |   |--- order_value_inr <= -0.16
+|   |   |   |--- distance_km <= 2.22
+|   |   |   |   |--- class: 0
+|   |   |   |--- distance_km >  2.22
+|   |   |   |   |--- class: 0
+|   |   |--- order_value_inr >  -0.16
+|   |   |   |--- hour_cos <= -1.08
+|   |   |   |   |--- class: 0
+|   |   |   |--- hour_cos >  -1.08
+|   |   |   |   |--- class: 0
+
+```
+
+## 14. Threshold tuning by business cost
+
+Costs: a missed cancellation (false negative) costs INR 120; a flag on an order that would have been completed (false positive) costs INR 15. Cost per 1,000 orders = (120 x FN + 15 x FP) / orders x 1,000. Out-of-fold probabilities of the chosen approach ((e) XGBoost scale_pos_weight) on the **training set** were swept from 0.05 to 0.95 in steps of 0.01.
+
+**Chosen threshold: 0.58** (saved in `models/cancel_threshold.json`). It was chosen on training out-of-fold predictions only.
+
+Test-set results at the fixed threshold and at 0.5:
+
+| threshold | cost INR per 1,000 orders | recall | precision | TN | FP | FN | TP |
+|---|---|---|---|---|---|---|---|
+| chosen threshold 0.58 | 5217.3913 | 0.6115 | 0.2182 | 1891 | 344 | 61 | 96 |
+| default 0.50 | 5581.1037 | 0.6815 | 0.1792 | 1745 | 490 | 50 | 107 |
+
+Every 5th threshold of the sweep (the full sweep is computed by the script):
+
+| threshold | cost per 1,000 orders |
+|---|---|
+| 0.0500 | 13670.5686 |
+| 0.1000 | 12660.9532 |
+| 0.1500 | 11318.9799 |
+| 0.2000 | 9936.2458 |
+| 0.2500 | 8857.6505 |
+| 0.3000 | 7780.6229 |
+| 0.3500 | 7208.4030 |
+| 0.4000 | 6615.8027 |
+| 0.4500 | 6148.6204 |
+| 0.5000 | 5846.0493 |
+| 0.5500 | 5651.6513 |
+| 0.6000 | 5730.0376 |
+| 0.6500 | 5784.9080 |
+| 0.7000 | 5947.9515 |
+| 0.7500 | 6117.2659 |
+| 0.8000 | 6611.0995 |
+| 0.8500 | 7106.5008 |
+| 0.9000 | 7492.1614 |
+| 0.9500 | 7816.6806 |
+
+(Write in your own words what the cost table says: how much the cost-based threshold saves compared with 0.5.)
+
+## 15. Explanation with SHAP
+
+SHAP values from `shap.TreeExplainer` on the XGBoost model, computed on the test orders. For XGBoost the raw output is the log-odds margin (`predict(X, output_margin=True)`), so the check is: base value + sum of SHAP values = margin, within 1e-4. It passed for all three orders.
+
+### Global importance: five features with the highest mean absolute SHAP value
+
+| rank | feature | mean |SHAP| (log-odds) |
+|---|---|---|
+| 1 | rider_load | 0.4587 |
+| 2 | distance_km | 0.4367 |
+| 3 | order_value_inr | 0.4095 |
+| 4 | payment_mode_cod | 0.4094 |
+| 5 | promo_used | 0.2365 |
+
+### Three test orders
+
+| order | order_id | predicted probability | base value | top 3 contributions (log-odds) | raw margin |
+|---|---|---|---|---|---|
+| highest predicted risk | 107570 | 0.9476 | 0.0001 | distance_km +0.863; weather_heavy_rain +0.775; payment_mode_cod +0.531 | 2.8948 |
+| near the median | 110674 | 0.2981 | 0.0001 | rider_load +0.791; order_value_inr -0.479; distance_km -0.468 | -0.8564 |
+| lowest predicted risk | 104266 | 0.0078 | 0.0001 | rider_load -1.150; avg_prep_min -0.975; promo_used -0.912 | -4.8406 |
+
+- **highest predicted risk** (order 107570, probability 0.948): main drivers are distance_km +0.863; weather_heavy_rain +0.775; payment_mode_cod +0.531. (Write your own one-sentence reading for an operations manager.)
+- **near the median** (order 110674, probability 0.298): main drivers are rider_load +0.791; order_value_inr -0.479; distance_km -0.468. (Write your own one-sentence reading for an operations manager.)
+- **lowest predicted risk** (order 104266, probability 0.008): main drivers are rider_load -1.150; avg_prep_min -0.975; promo_used -0.912. (Write your own one-sentence reading for an operations manager.)
+
+## 16. Saved artefacts
+
+- `models/cancel_pipeline.joblib` (0.05 MB; first step `build_features`); SHA-256 `ad36cd990062a69f83302d07890620e8f10817508f3186ac00c173b1b5d89cfd`.
+- `models/cancel_threshold.json` holds the cost-chosen threshold.
+- Security note: never load a pickled model from an untrusted source.
+

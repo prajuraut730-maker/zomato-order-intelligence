@@ -1,0 +1,7 @@
+{
+ "threshold": 0.58,
+ "fn_cost_inr": 120,
+ "fp_cost_inr": 15,
+ "chosen_on": "training out-of-fold predictions",
+ "model": "(e) XGBoost scale_pos_weight"
+}
