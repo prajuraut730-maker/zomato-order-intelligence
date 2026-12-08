@@ -53,7 +53,7 @@ Imputed training data left-joined to restaurants.csv and customers.csv (indicato
 | Hyderabad | 29.1979 |
 | Mumbai | 30.1085 |
 | Pune | 30.0204 |
-
+My Interpretation: 
 ## Task 6: NumPy exercise
 
 Computed with Boolean masks and matrix products, no row loops.
