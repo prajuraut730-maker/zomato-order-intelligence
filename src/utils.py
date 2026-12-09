@@ -22,3 +22,16 @@ def md_table(df, digits=4):
         cells = [f"{v:.{digits}f}" if isinstance(v, (float, np.floating)) else str(v) for v in r]
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
+def write_section(path, key, text):
+    """Insert or replace one marked section of a Markdown report, leaving other sections untouched."""
+    import os
+    import re
+    begin, end = f"<!-- BEGIN {key} -->", f"<!-- END {key} -->"
+    block = f"{begin}\n{text.strip()}\n{end}"
+    content = open(path, encoding="utf-8").read() if os.path.exists(path) else "# Part D: Support assistant\n"
+    pattern = re.compile(re.escape(begin) + r".*?" + re.escape(end), re.DOTALL)
+    if pattern.search(content):
+        content = pattern.sub(lambda m: block, content)
+    else:
+        content = content.rstrip("\n") + "\n\n" + block + "\n"
+    open(path, "w", encoding="utf-8").write(content)
