@@ -10,6 +10,11 @@ def get_backend():
     if _state["backend"] is not None:
         return _state["backend"]
     if os.environ.get("FORCE_STUB") == "1":
+        import socket
+    try:
+        socket.setdefaulttimeout(3)
+        socket.gethostbyname("huggingface.co")
+    except OSError:
         _state["backend"] = "stub"
         return "stub"
     try:
