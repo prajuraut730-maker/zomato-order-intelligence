@@ -132,3 +132,69 @@ Best retriever by MRR: **(d) hybrid + re-rank**.
 
 (Write at least two failure analyses in your own words: is each case a vocabulary mismatch or a missing exact term? Which retriever fixes it? If no retriever fixes a case, say so and name what would fix it, for example a query rewrite or an alias list.)
 <!-- END retrieval -->
+
+<!-- BEGIN answer -->
+## 4. Grounded answers and the similarity-threshold guardrail
+
+`answer(question)` (in `app/assistant.py`) first computes the top dense cosine similarity (1 - Chroma cosine distance). If it is below the threshold it returns exactly `I don't have information about that. Please contact support.` without generating. Otherwise it retrieves with the best retriever from section 3 (**(c) hybrid RRF**), puts the top 3 documents into the prompt `prompts/rag_answer.txt` and generates with the local model `Qwen/Qwen2.5-0.5B-Instruct` (greedy decoding).
+
+`data/oos_questions.json` holds 8 out-of-scope questions: 4 near-domain (food-delivery vocabulary, but the corpus does not contain the answer) and 4 far-domain.
+
+### Threshold sweep
+
+Golden questions 'answered' = top dense similarity at or above the threshold (this measures the guardrail, not answer quality); out-of-scope 'refused' = below the threshold; combined = (answered + refused) / 24.
+
+| threshold | golden answered | out-of-scope refused | combined correct rate |
+|---|---|---|---|
+| 0.2500 | 1.0000 | 0.5000 | 0.8333 |
+| 0.3000 | 1.0000 | 0.5000 | 0.8333 |
+| 0.3500 | 0.8125 | 0.5000 | 0.7083 |
+| 0.4000 | 0.7500 | 0.6250 | 0.7083 |
+| 0.4500 | 0.6875 | 0.8750 | 0.7500 |
+| 0.5000 | 0.3750 | 1.0000 | 0.5833 |
+
+**Chosen threshold: 0.25** (highest combined rate; ties go to the lower threshold). Saved in `models/guard_threshold.json`.
+
+(Write in your own words why a threshold that is too high is harmful and why one that is too low is harmful.)
+
+### Top dense similarity per question
+
+| set | question | top dense cosine similarity |
+|---|---|---|
+| golden | I never received the paneer roll I paid for, can I get compensated? | 0.3091 |
+| golden | How long until my cancelled order's money comes back? | 0.6725 |
+| golden | The restaurant already started cooking and I cancelled, what do I get back? | 0.4683 |
+| golden | My food came 40 minutes later than promised, do I get anything? | 0.4531 |
+| golden | The delivery partner is not picking up calls | 0.3509 |
+| golden | UPI debited my bank but there is no order in the app | 0.5122 |
+| golden | Can I pay cash for a 4,500 rupee party order? | 0.4741 |
+| golden | I want all my personal data erased | 0.3084 |
+| golden | How can I change the mobile number linked to my profile? | 0.5816 |
+| golden | The dal was spoiled, until when can I complain? | 0.3336 |
+| golden | I am allergic to peanuts, can the kitchen be told? | 0.4744 |
+| golden | I have two coupon codes, can both be applied to one order? | 0.6410 |
+| golden | What does ZPOL-GC-04 say? | 0.4371 |
+| golden | Which form is used for ZF-330 disputes? | 0.4978 |
+| golden | On which weekday do partners receive payouts? | 0.6652 |
+| golden | Do Gold members pay delivery fee on a 250 rupee order from a restaurant 3 km away? | 0.6832 |
+| near-domain | Do you deliver to London? | 0.3789 |
+| near-domain | How much does a Gold membership cost per month? | 0.4589 |
+| near-domain | Can I tip my delivery rider through the app? | 0.4464 |
+| near-domain | Can I schedule an order for next week? | 0.4223 |
+| far-domain | What is the capital of France? | 0.1180 |
+| far-domain | How do I bake a chocolate cake? | 0.0913 |
+| far-domain | Explain how photosynthesis works. | 0.0208 |
+| far-domain | Who wrote the play Hamlet? | 0.0312 |
+
+### Example answers
+
+| question | refused | sources | top similarity | answer |
+|---|---|---|---|---|
+| I never received the paneer roll I paid for, can I get compensated? | False | ZPOL-RP-09, ZPOL-PR-02, ZPOL-RF-01 | 0.3091 | Based on the provided policies:  1. The first policy states that if an order is completed in the previous week, it will be paid out every Tuesday. 2. The second policy mentions that gold members receive free delivery on  |
+| How long until my cancelled order's money comes back? | False | ZPOL-PY-01, ZPOL-RF-02, ZPOL-RF-03 | 0.6725 | The money from your cancelled order will be returned within 3 working days. |
+| The restaurant already started cooking and I cancelled, what do I get back? | False | ZPOL-RF-03, ZPOL-RF-02, ZPOL-PR-02 | 0.4683 | If you cancel an order that has already started preparing, you will receive a refund of at most 50% of the food value. This applies regardless of whether the order was cancelled before or after the restaurant accepted it |
+| Do you deliver to London? | False | ZPOL-SF-02, ZPOL-PR-01, ZPOL-DL-01 | 0.3789 | No, I do not deliver to London. The policies mentioned above do not specify any deliveries to specific locations within the United Kingdom. |
+| How much does a Gold membership cost per month? | False | ZPOL-PR-02, ZPOL-RP-07, ZPOL-RF-03 | 0.4589 | A Gold membership costs INR 199 per month. |
+| What is the capital of France? | True |  | 0.1180 | I don't have information about that. Please contact support. |
+| How do I bake a chocolate cake? | True |  | 0.0913 | I don't have information about that. Please contact support. |
+<!-- END answer -->

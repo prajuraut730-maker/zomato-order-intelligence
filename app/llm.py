@@ -1,8 +1,21 @@
 """Local language model access with a deterministic stub fallback."""
 import os
+import socket
 
 MODEL_NAME = "Qwen/Qwen2.5-0.5B-Instruct"
 _state = {"tok": None, "model": None, "backend": None}
+
+
+def _hub_reachable():
+    old = socket.getdefaulttimeout()
+    try:
+        socket.setdefaulttimeout(3)
+        socket.gethostbyname("huggingface.co")
+        return True
+    except OSError:
+        return False
+    finally:
+        socket.setdefaulttimeout(old)
 
 
 def get_backend():
@@ -10,21 +23,17 @@ def get_backend():
     if _state["backend"] is not None:
         return _state["backend"]
     if os.environ.get("FORCE_STUB") == "1":
-        import socket
-    try:
-        socket.setdefaulttimeout(3)
-        socket.gethostbyname("huggingface.co")
-    except OSError:
         _state["backend"] = "stub"
         return "stub"
     try:
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
-        tok = AutoTokenizer.from_pretrained(MODEL_NAME)
+        local = not _hub_reachable()          # offline: load from the local cache only
+        tok = AutoTokenizer.from_pretrained(MODEL_NAME, local_files_only=local)
         try:
-            model = AutoModelForCausalLM.from_pretrained(MODEL_NAME, dtype=torch.float32)
+            model = AutoModelForCausalLM.from_pretrained(MODEL_NAME, dtype=torch.float32, local_files_only=local)
         except TypeError:
-            model = AutoModelForCausalLM.from_pretrained(MODEL_NAME, torch_dtype=torch.float32)
+            model = AutoModelForCausalLM.from_pretrained(MODEL_NAME, torch_dtype=torch.float32, local_files_only=local)
         model.eval()
         _state.update(tok=tok, model=model, backend="qwen")
     except Exception as e:
