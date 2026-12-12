@@ -30,6 +30,7 @@ def _online():
     finally:
         socket.setdefaulttimeout(old)
 
+
 def load_corpus():
     """[(doc_id, text, indexed_string)] where indexed_string = '<doc_id>: <text>'."""
     docs = json.load(open("data/help_center.json", encoding="utf-8"))
@@ -37,17 +38,18 @@ def load_corpus():
 
 
 class Embedder:
-    """all-MiniLM-L6-v2 when it can be downloaded, otherwise TF-IDF with cosine (the brief's fallback)."""
+    """all-MiniLM-L6-v2 (from the hub or the local cache); TF-IDF with cosine only if it cannot be loaded."""
 
     def __init__(self, indexed_docs):
         self.kind, self.model = "tfidf", None
-        if _online():
-            try:
-                from sentence_transformers import SentenceTransformer
-                self.model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
-                self.kind = "minilm"
-            except Exception as e:
-                print("MiniLM not available, using TF-IDF:", repr(e)[:120])
+        online = _online()
+        try:
+            from sentence_transformers import SentenceTransformer
+            self.model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2",
+                                             local_files_only=not online)
+            self.kind = "minilm"
+        except Exception as e:
+            print("MiniLM not available, using TF-IDF:", repr(e)[:120])
         if self.kind == "tfidf":
             self.vec = TfidfVectorizer(token_pattern=r"[a-z0-9]+", stop_words="english",
                                        sublinear_tf=True).fit(indexed_docs)
@@ -114,12 +116,11 @@ class Reranker:
 
     def __init__(self):
         self.model = None
-        if _online():
-            try:
-                from sentence_transformers import CrossEncoder
-                self.model = CrossEncoder(self.NAME)
-            except Exception as e:
-                print("Cross-encoder not available:", repr(e)[:120])
+        try:
+            from sentence_transformers import CrossEncoder
+            self.model = CrossEncoder(self.NAME, local_files_only=not _online())
+        except Exception as e:
+            print("Cross-encoder not available:", repr(e)[:120])
 
     @property
     def available(self):

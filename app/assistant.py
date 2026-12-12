@@ -1,5 +1,6 @@
 """Retrieval-augmented support assistant (used by the scripts now and by the API in Part E)."""
 import json
+import re
 
 from app.llm import generate, get_backend
 from src.retrieval import (BM25Retriever, Embedder, Reranker, dense_search, get_collection,
@@ -61,6 +62,10 @@ def _refusal(sim=0.0, error=None):
     return r
 
 
+def _numbers(text):
+    return {n.replace(",", "").strip(".") for n in re.findall(r"\d[\d,.]*", text)}
+
+
 def answer(question, threshold=None):
     """Guardrail first: if the top dense similarity is below the threshold, refuse without generating."""
     try:
@@ -69,15 +74,22 @@ def answer(question, threshold=None):
         sim = top_similarity(question)
         if sim < thr:
             return _refusal(sim)
-        ids = retrieve(question)[:3]
+        ids = retrieve(question)[:2]
         if not ids:
             return _refusal(sim)
         if get_backend() == "qwen":
             context = "\n".join(s["text_of"][i] for i in ids)
-            prompt = open(PROMPT_PATH, encoding="utf-8").read().replace("{context}", context).replace("{question}", question)
+            prompt = (open(PROMPT_PATH, encoding="utf-8").read()
+                      .replace("{context}", context).replace("{question}", question))
             text, generated = generate(prompt, max_new_tokens=120), True
+            low = text.lower()
+            if "don't know" in low or "do not know" in low or "don't have information" in low:
+                return _refusal(sim)      # the model itself says the context has no answer
+            # grounding check: every number in the answer must appear in the context, the ids or the question
+            if _numbers(text) - _numbers(context + " " + " ".join(ids) + " " + question):
+                return _refusal(sim)
         else:   # stub: the top retrieved policy text, verbatim
             text, generated = s["text_of"][ids[0]].split(": ", 1)[1], False
         return dict(answer=text, refused=False, sources=ids, top_similarity=sim, generated=generated)
-    except Exception as e:     # missing store or models: refuse safely
-        return _refusal(error=repr(e)[:120])
+    except Exception as e:     # missing store or models: refuse safely, but keep the reason visible
+        return _refusal(error=repr(e)[:160])

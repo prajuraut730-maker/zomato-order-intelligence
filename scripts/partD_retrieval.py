@@ -76,5 +76,9 @@ text = ["## 3. Retrieval strategies and measurement", "",
         "(Write at least two failure analyses in your own words: is each case a vocabulary mismatch or a missing "
         "exact term? Which retriever fixes it? If no retriever fixes a case, say so and name what would fix it, "
         "for example a query rewrite or an alias list.)"]
+
+import os
+os.makedirs("models", exist_ok=True)
+json.dump({"best": best}, open("models/retriever_choice.json", "w"))
 write_section(REPORT, "retrieval", "\n".join(text))
 print("Section written to", REPORT)

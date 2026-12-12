@@ -136,7 +136,7 @@ Best retriever by MRR: **(d) hybrid + re-rank**.
 <!-- BEGIN answer -->
 ## 4. Grounded answers and the similarity-threshold guardrail
 
-`answer(question)` (in `app/assistant.py`) first computes the top dense cosine similarity (1 - Chroma cosine distance). If it is below the threshold it returns exactly `I don't have information about that. Please contact support.` without generating. Otherwise it retrieves with the best retriever from section 3 (**(c) hybrid RRF**), puts the top 3 documents into the prompt `prompts/rag_answer.txt` and generates with the local model `Qwen/Qwen2.5-0.5B-Instruct` (greedy decoding).
+`answer(question)` (in `app/assistant.py`) first computes the top dense cosine similarity (1 - Chroma cosine distance). If it is below the threshold it returns exactly `I don't have information about that. Please contact support.` without generating. Otherwise it retrieves with the best retriever from section 3 (**(d) hybrid + re-rank**), puts the top 3 documents into the prompt `prompts/rag_answer.txt` and generates with the local model `Qwen/Qwen2.5-0.5B-Instruct` (greedy decoding).
 
 `data/oos_questions.json` holds 8 out-of-scope questions: 4 near-domain (food-delivery vocabulary, but the corpus does not contain the answer) and 4 far-domain.
 
@@ -190,11 +190,11 @@ Golden questions 'answered' = top dense similarity at or above the threshold (th
 
 | question | refused | sources | top similarity | answer |
 |---|---|---|---|---|
-| I never received the paneer roll I paid for, can I get compensated? | False | ZPOL-RP-09, ZPOL-PR-02, ZPOL-RF-01 | 0.3091 | Based on the provided policies:  1. The first policy states that if an order is completed in the previous week, it will be paid out every Tuesday. 2. The second policy mentions that gold members receive free delivery on  |
-| How long until my cancelled order's money comes back? | False | ZPOL-PY-01, ZPOL-RF-02, ZPOL-RF-03 | 0.6725 | The money from your cancelled order will be returned within 3 working days. |
-| The restaurant already started cooking and I cancelled, what do I get back? | False | ZPOL-RF-03, ZPOL-RF-02, ZPOL-PR-02 | 0.4683 | If you cancel an order that has already started preparing, you will receive a refund of at most 50% of the food value. This applies regardless of whether the order was cancelled before or after the restaurant accepted it |
-| Do you deliver to London? | False | ZPOL-SF-02, ZPOL-PR-01, ZPOL-DL-01 | 0.3789 | No, I do not deliver to London. The policies mentioned above do not specify any deliveries to specific locations within the United Kingdom. |
-| How much does a Gold membership cost per month? | False | ZPOL-PR-02, ZPOL-RP-07, ZPOL-RF-03 | 0.4589 | A Gold membership costs INR 199 per month. |
+| I never received the paneer roll I paid for, can I get compensated? | False | ZPOL-RP-09, ZPOL-RF-03 | 0.3091 | Yes, based on the provided policies, if you have not received the paneer roll you paid for, you may be eligible for compensation under ZPOL-RP-09 (Restaurant Partner Payment Policy), which states that orders completed in |
+| How long until my cancelled order's money comes back? | False | ZPOL-RF-02, ZPOL-PY-01 | 0.6725 | The refund period for your cancelled order starts after 5 to 7 working days. |
+| The restaurant already started cooking and I cancelled, what do I get back? | False | ZPOL-RF-02, ZPOL-RF-03 | 0.4683 | If you cancel an order that has already started preparing, the restaurant will receive a refund of at most 50% of the food value. |
+| Do you deliver to London? | False | ZPOL-PY-02, ZPOL-PR-02 | 0.3789 | No, I do not deliver to London. The policies mentioned state that cash on delivery is not available for orders above INR 3,000 and that gold members receive free delivery on orders above INR 199 within 5 km of the restau |
+| How much does a Gold membership cost per month? | True |  | 0.4589 | I don't have information about that. Please contact support. |
 | What is the capital of France? | True |  | 0.1180 | I don't have information about that. Please contact support. |
 | How do I bake a chocolate cake? | True |  | 0.0913 | I don't have information about that. Please contact support. |
 <!-- END answer -->
