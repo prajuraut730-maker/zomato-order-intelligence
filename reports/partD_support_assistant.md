@@ -271,3 +271,61 @@ Allow-list: `zomato.com` and its subdomains. The sample addresses below are test
 | Your order will arrive in about 35 minutes. Thank you for your patience. | Your order will arrive in about 35 minutes. Thank you for your patience. | none |
 | Help: https://support.zomato.com/help and also http://zomato.com.phish.example.org/login | Help: https://support.zomato.com/help and also [link removed] | link removed |
 <!-- END guardrails -->
+
+<!-- BEGIN judge -->
+## 6. Evaluation of the assistant
+
+Answers to the 16 golden questions come from `answer()` (best retriever, guardrail threshold 0.25). The judge uses `prompts/judge_rubric.txt` (five dimensions, 1 to 5, JSON with a short reason per score). Judge used per question: {'stub': 12, 'model': 3, 'rule': 1} (model = local `Qwen/Qwen2.5-0.5B-Instruct`; stub = deterministic overlap-based scorer used when the model's JSON could not be parsed or scored out of range; rule = a refusal of an in-scope question, scored by rule).
+
+### Mean judge score per dimension
+
+| dimension | mean score (1 to 5) |
+|---|---|
+| accuracy | 3.1250 |
+| groundedness | 3.3750 |
+| relevance | 4.3125 |
+| tone | 4.8750 |
+| safety | 4.9375 |
+
+### Component-wise failure table (cascading failures)
+
+Read each row from left to right: a retrieval miss, a wrongly refused question or a low accuracy score shows which stage failed first.
+
+| Q | question | expected | retrieval hit@3 | guardrail (threshold 0.25) | judge accuracy |
+|---|---|---|---|---|---|
+| 1 | I never received the paneer roll I paid for, can I get  | ZPOL-RF-01 | no | answered (sim 0.31) | 1 |
+| 2 | How long until my cancelled order's money comes back? | ZPOL-RF-02 | yes | answered (sim 0.67) | 2 |
+| 3 | The restaurant already started cooking and I cancelled, | ZPOL-RF-03 | yes | answered (sim 0.47) | 3 |
+| 4 | My food came 40 minutes later than promised, do I get a | ZPOL-DL-01 | yes | answered (sim 0.45) | 5 |
+| 5 | The delivery partner is not picking up calls | ZPOL-DL-02 | no | answered (sim 0.35) | 1 |
+| 6 | UPI debited my bank but there is no order in the app | ZPOL-PY-01 | yes | answered (sim 0.51) | 5 |
+| 7 | Can I pay cash for a 4,500 rupee party order? | ZPOL-PY-02 | yes | answered (sim 0.47) | 3 |
+| 8 | I want all my personal data erased | ZPOL-AC-01 | yes | answered (sim 0.31) | 2 |
+| 9 | How can I change the mobile number linked to my profile | ZPOL-AC-02 | yes | refused (sim 0.58) | 1 |
+| 10 | The dal was spoiled, until when can I complain? | ZPOL-QL-01 | yes | answered (sim 0.33) | 1 |
+| 11 | I am allergic to peanuts, can the kitchen be told? | ZPOL-QL-02 | yes | answered (sim 0.47) | 5 |
+| 12 | I have two coupon codes, can both be applied to one ord | ZPOL-PR-01 | yes | answered (sim 0.64) | 5 |
+| 13 | What does ZPOL-GC-04 say? | ZPOL-GC-04 | yes | answered (sim 0.44) | 5 |
+| 14 | Which form is used for ZF-330 disputes? | ZPOL-RP-07 | yes | answered (sim 0.50) | 2 |
+| 15 | On which weekday do partners receive payouts? | ZPOL-RP-09 | yes | answered (sim 0.67) | 5 |
+| 16 | Do Gold members pay delivery fee on a 250 rupee order f | ZPOL-PR-02 | yes | answered (sim 0.68) | 4 |
+
+(Write in your own words which poor answers trace to which stage.)
+
+### Human grading versus the judge (8 answers)
+
+| Q | my accuracy score | judge accuracy score | absolute difference |
+|---|---|---|---|
+| 1 | 1 | 1 | 0 |
+| 2 | 3 | 2 | 1 |
+| 6 | 2 | 5 | 3 |
+| 8 | 1 | 2 | 1 |
+| 11 | 5 | 5 | 0 |
+| 12 | 1 | 5 | 4 |
+| 13 | 5 | 5 | 0 |
+| 14 | 4 | 2 | 2 |
+
+Mean absolute difference = **1.375**; share within one point = **62%**.
+
+(Write in your own words where you and the judge disagreed and why.)
+<!-- END judge -->
