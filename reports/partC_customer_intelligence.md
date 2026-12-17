@@ -13,7 +13,7 @@ Four behavioural columns standardised; K-Means with 10 initialisations, seed 42.
 | 6 | 702.1487 | 0.0282 |
 | 7 | 667.2131 | 0.0282 |
 
-Chosen K = 3. (Write your own justification using BOTH columns: where does the WCSS curve bend, and what does the Dunn index say at that K?)
+Chosen K = 3. (K = 3 is selected because the WCSS drops sharply from 3587.04 (K=2) to 900.64 (K=3), after which the reduction becomes much smaller, indicating an elbow at K=3. Additionally, K=3 has the highest Dunn index (0.3342), suggesting better-separated and more compact clusters compared with the other values of K.)
 
 ## 2. Segment profiles and PCA
 
@@ -25,7 +25,11 @@ Size and mean of every original (unscaled) feature per segment:
 | Occasional budget users | 842 | 3.0630 | 280.6185 | 0.1008 | 0.0545 | Run reactivation nudges to raise order frequency |
 | Promo-driven frequent orderers | 620 | 9.0079 | 421.3138 | 0.4508 | 0.0974 | Send targeted coupon bundles and loyalty offers |
 
-(Check the names and actions against the means in the table and rewrite them in your own words.)
+(1. Late-night high-value customers (338 users): These customers place around 5 orders per month, spend the most per order (₹647), and have a high late-night ordering share (40%). Action: Ensure sufficient late-night rider availability and promote premium restaurant options.
+
+2. Occasional low-spending customers (842 users): These customers place around 3 orders per month, have the lowest average order value (₹281), and rarely order late at night. Action: Use reactivation campaigns and personalised offers to encourage more frequent orders.
+
+3. Frequent promotion-driven customers (620 users): These customers place around 9 orders per month, have an average order value of ₹421, and use promotions frequently (45%). Action: Offer targeted coupons, promotional bundles and loyalty rewards to retain them and encourage repeat purchases.)
 
 PCA on the four standardised features:
 
@@ -46,7 +50,7 @@ Two-dimensional PCA coordinates of each cluster centroid:
 | Occasional budget users | -1.5106 | 0.0398 |
 | Promo-driven frequent orderers | 1.2697 | -1.2700 |
 
-(Write two sentences on a limitation of PCA for these data, for example that it is linear and that each component mixes the original features, which makes it harder to explain to the business.)
+(PCA is a linear technique, so it may not capture complex relationships or non-linear patterns between customer behaviours. Also, each principal component combines multiple original features, making it harder for business teams to directly understand what each component represents)
 
 ## 3. Anomaly detection
 
@@ -82,7 +86,7 @@ Skewness of order_value_inr (all cleaned orders) = 10.455.
 | global-mean predictor | 1.1751 |
 | item-based collaborative filtering | 1.0055 |
 
-(Say which is lower and give one reason grounded in the sparsity figure.)
+(Item-based collaborative filtering achieved a lower test RMSE of 1.0055 compared with 1.1751 for the global-mean predictor, indicating better rating predictions. Despite the high data sparsity of 91.79%, it performs better by using similarities between restaurants and users' past ratings to make personalised recommendations.)
 
 ### Top-5 recommendations (refit on all ratings; restaurants the user already rated are excluded)
 
