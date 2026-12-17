@@ -15,23 +15,33 @@ All API checks passed.
 ```
 
 Exit status: 0
-
 ## 2. Release gates
-(.venv) PS C:\Users\Prajkta\Documents\zomato-order-intelligence> $env:PYTHONPATH="."; python mlops/pipeline_gates.py; echo "exit status: $LASTEXITCODE"
+
+Passing run (all three gates pass, exit status 0):
+
+```text
+PS> $env:PYTHONPATH="."; python mlops/pipeline_gates.py; echo "exit status: $LASTEXITCODE"
 PASS  data-quality gate (9568 rows, minority share 0.065)
 PASS  model gate (ETA RMSE 5.569 vs baseline 14.750; cancel PR-AUC 0.336 vs 2 x rate 0.131)
 PASS  output gate (labels [0, 1], ETA min 22.0 min)
 RELEASE ALLOWED
 exit status: 0
-(.venv) PS C:\Users\Prajkta\Documents\zomato-order-intelligence> python -c "import pandas as pd; d=pd.read_csv('data/train.csv'); d['distance_km']=3.0; d.to_csv('logs/train_constant_distance.csv', index=False)"
->> $env:PYTHONPATH="."; python mlops/pipeline_gates.py --train-path logs/train_constant_distance.csv; echo "exit status: $LASTEXITCODE"
+```
+
+Deliberately failing run: a copy of the training data in which `distance_km` is constant (3.0):
+
+```text
+PS> python -c "import pandas as pd; d=pd.read_csv('data/train.csv'); d['distance_km']=3.0; d.to_csv('logs/train_constant_distance.csv', index=False)"
+PS> $env:PYTHONPATH="."; python mlops/pipeline_gates.py --train-path logs/train_constant_distance.csv; echo "exit status: $LASTEXITCODE"
 FAIL  data-quality gate
       reason: constant feature(s): distance_km, distance_band
 PASS  model gate (ETA RMSE 5.569 vs baseline 14.750; cancel PR-AUC 0.336 vs 2 x rate 0.131)
 PASS  output gate (labels [0, 1], ETA min 22.0 min)
 RELEASE BLOCKED
 exit status: 1
+```
 
+**Why the minority threshold is configurable:** 
 <!-- BEGIN latency -->
 ## 3. Latency and metrics (200 simulated requests through the test client)
 
@@ -49,7 +59,7 @@ exit status: 1
 | total errors (counter) | 0.0000 |
 | share flagged in the last 100 cancel-risk predictions (gauge) | 0.1300 |
 
-(Write one sentence in your own words on why the P99 matters more than the average.)
+P99 latency is important because average latency can hide performance issues affecting a small percentage of users.P50 is 17.4 ms but P99 is 24.3 ms.verage hides the slowest requests, and the slowest 1 percent are what some customers actually experience.
 
 ### 20 sample lines of logs/predictions.jsonl (no request bodies, no personal data)
 
@@ -76,3 +86,25 @@ exit status: 1
 {"timestamp": "2026-12-14T15:33:15.996+00:00", "model_version": "cancel-ad36cd99", "endpoint": "/predict/cancel-risk", "prediction": 1, "confidence": 0.7909, "latency_ms": 15.454}
 ```
 <!-- END latency -->
+## 4. Docker
+
+The `Dockerfile` uses a slim Python base (`python:3.12-slim`), sets the working directory `/app`, copies and installs
+the requirements before copying the code (so the dependency layer is cached), and starts Uvicorn on port 8000 with
+host 0.0.0.0. : a first build with the full `requirements.txt` pulled PyTorch and other large
+packages and was stopped after about 56 minutes, so the image now installs `requirements-api.txt`, the subset the
+API needs, and the first attempts after that failed with a DNS error until Docker's DNS servers were set.)
+
+```text
+PS> docker build -t zomato-api .
+zomato-api
+
+PS> docker run -d -p 8000:8000 --name zomato-api zomato-api
+
+PS> Invoke-RestMethod http://localhost:8000/health
+status
+------
+ok
+```
+
+`/support/ask` inside the container is not expected to answer: the Chroma store and the model downloads are not part
+of the image, so the endpoint returns the refusal text with `refused: true`.
