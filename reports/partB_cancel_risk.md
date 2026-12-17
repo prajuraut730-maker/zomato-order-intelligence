@@ -190,7 +190,7 @@ Every 5th threshold of the sweep (the full sweep is computed by the script):
 | 0.9000 | 7492.1614 |
 | 0.9500 | 7816.6806 |
 
-(Write in your own words what the cost table says: how much the cost-based threshold saves compared with 0.5.)
+(The chosen threshold of 0.58 reduces the estimated business cost to INR 5,217 per 1,000 orders, compared with INR 5,581 at the default threshold of 0.50. This saves approximately INR 364 (6.5%) per 1,000 orders, although recall decreases slightly because the model flags fewer cancellations)
 
 ## 15. Explanation with SHAP
 
@@ -214,9 +214,9 @@ SHAP values from `shap.TreeExplainer` on the XGBoost model, computed on the test
 | near the median | 110674 | 0.2981 | 0.0001 | rider_load +0.791; order_value_inr -0.479; distance_km -0.468 | -0.8564 |
 | lowest predicted risk | 104266 | 0.0078 | 0.0001 | rider_load -1.150; avg_prep_min -0.975; promo_used -0.912 | -4.8406 |
 
-- **highest predicted risk** (order 107570, probability 0.948): main drivers are distance_km +0.863; weather_heavy_rain +0.775; payment_mode_cod +0.531. (Write your own one-sentence reading for an operations manager.)
-- **near the median** (order 110674, probability 0.298): main drivers are rider_load +0.791; order_value_inr -0.479; distance_km -0.468. (Write your own one-sentence reading for an operations manager.)
-- **lowest predicted risk** (order 104266, probability 0.008): main drivers are rider_load -1.150; avg_prep_min -0.975; promo_used -0.912. (Write your own one-sentence reading for an operations manager.)
+- **highest predicted risk** (order 107570, probability 0.948): main drivers are distance_km +0.863; weather_heavy_rain +0.775; payment_mode_cod +0.531. (This order has a high cancellation risk mainly due to long delivery distance, heavy rain and cash-on-delivery payment)
+- **near the median** (order 110674, probability 0.298): main drivers are rider_load +0.791; order_value_inr -0.479; distance_km -0.468. (High rider workload increases the cancellation risk, while higher order value and shorter delivery distance help reduce it.)
+- **lowest predicted risk** (order 104266, probability 0.008): main drivers are rider_load -1.150; avg_prep_min -0.975; promo_used -0.912. (This order has a very low cancellation risk because rider workload, average preparation time and promotional offers contribute towards reducing the risk.)
 
 ## 16. Saved artefacts
 
