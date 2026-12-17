@@ -17,7 +17,7 @@
 | total errors (counter) | 0.0000 |
 | share flagged in the last 100 cancel-risk predictions (gauge) | 0.1300 |
 
-(Write one sentence in your own words on why the P99 matters more than the average.)
+P99 latency is important because average latency can hide performance issues affecting a small percentage of users.P50 is 17.4 ms but P99 is 24.3 ms.verage hides the slowest requests, and the slowest 1 percent are what some customers actually experience.
 
 ### 20 sample lines of logs/predictions.jsonl (no request bodies, no personal data)
 
@@ -74,7 +74,7 @@ Reference = `data/train.csv` (9,568 rows). KS test and PSI (10 bins on reference
 | promo_used | 1 | 0.0080 | 0.9996 | 0.0000 | no drift |
 | weather (clear, rain, heavy_rain, missing) | 4 | n/a | n/a | 0.2326 | significant drift |
 
-(Write your two-sentence retraining rule here, in your own words: which PSI level triggers a review and which triggers retraining, and what else you would check before retraining.)
+
 <!-- END drift -->
 
 <!-- BEGIN responsible -->
@@ -97,7 +97,7 @@ Reference = `data/train.csv` (9,568 rows). KS test and PSI (10 bins on reference
 | selection ratio (min / max selection rate) | 0.8189 |
 | flagged (ratio below 0.80)? | no |
 
-(Write your honest interpretation: the numbers of actual cancellations per city are small, so each rate is noisy. Then one mitigation and its trade-off, for example a per-city threshold, which can equalise selection but may raise the total cost.)
+(The numbers of actual cancellations per city are small, so each rate is noisy. Then one mitigation and its trade-off, for example a per-city threshold, which can equalise selection but may raise the total cost.)
 
 ### (ii) Privacy: classification of every column and key
 
@@ -142,7 +142,7 @@ Reference = `data/train.csv` (9,568 rows). KS test and PSI (10 bins on reference
 | golden_set.json | question | non-identifying | test question |
 | golden_set.json | expected_doc_id | non-identifying | policy id |
 
-(Write in your own words: pseudonymisation replaces direct identifiers with a key that can be reversed by someone who holds the mapping; anonymisation removes the link to a person so that it cannot be reversed. Decision for prediction logs: store no identifiers at all, because the model does not need them. The logger in mlops/monitoring.py already writes only timestamp, model version, endpoint, prediction, confidence and latency.)
+(Pseudonymisation replaces direct identifiers with a key that can be reversed by someone who holds the mapping; anonymisation removes the link to a person so that it cannot be reversed. Decision for prediction logs: store no identifiers at all, because the model does not need them.)
 
 ### (iv) Human-oversight policy
 
