@@ -45,5 +45,5 @@ Thresholds follow the Stage 2 rule (lowest cost per 1,000 orders over 0.05 to 0.
 
 ## Recommendation (max 150 words)
 
-(Write your own recommendation: which model should be served and why, covering accuracy, interpretability and operating cost, using the numbers in the table.)
+(XGBoost should be selected for deployment because it delivers better cancellation prediction performance, with a higher PR-AUC of 0.3364 compared with 0.2606 for the neural network. It also identifies more actual cancellations (recall 0.6115 vs. 0.4395) and has a lower operating cost of INR 5,217 per 1,000 orders compared with INR 5,562 for the MLP. Although the neural network offers slightly higher precision (0.2738 vs. 0.2182), XGBoost provides better overall performance and reduces missed cancellations. Additionally, XGBoost supports SHAP explanations, making it easier for the operations team to understand the factors influencing predictions. Its lower operating cost and interpretability make it the more practical choice for production deployment.)
 

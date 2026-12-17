@@ -111,7 +111,7 @@ All fits below use the one ETA validation split (80/20 random split of the train
 | 4 | rider_load | 0.0276 | peak | 0.6989 |
 | 5 | peak | 0.0245 | rider_load | 0.6722 |
 
-(Permutation importance was measured on the ETA validation split, 5 repeats. he two rankings may differ because impurity importance is calculated from training splits and can favour features with many possible split points or correlated features, whereas permutation importance measures how much prediction accuracy drops when a feature is shuffled on unseen validation data.)
+(Permutation importance was measured on the ETA validation split, 5 repeats. The two rankings may differ because impurity importance is calculated from training splits and can favour features with many possible split points or correlated features, whereas permutation importance measures how much prediction accuracy drops when a feature is shuffled on unseen validation data.)
 
 ### XGBoost with early stopping
 
