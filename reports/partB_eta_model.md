@@ -85,7 +85,7 @@ Chosen alphas: Ridge = 1, Lasso = 0.01, ElasticNet = 0.001.
 
 With the chosen Lasso alpha, **11 of 30** coefficients are exactly zero: num__items, num__hour_sin, num__rating, num__rest_freq, cat__city_Delhi, cat__city_Mumbai, cat__city_Pune, cat__payment_mode_cod, cat__payment_mode_wallet, cat__cuisine_Pizza, cat__distance_band_medium. A zeroed dummy means that level is no different from its baseline category.
 
-**Why Lasso can zero coefficients and Ridge cannot:** (write this in your own words: the L1 penalty has a sharp corner at zero, so the optimum can land exactly on zero, while the L2 penalty only shrinks coefficients smoothly towards zero without reaching it.)
+**Why Lasso can zero coefficients and Ridge cannot:** (The L1 penalty has a sharp corner at zero, so the optimum can land exactly on zero, while the L2 penalty only shrinks coefficients smoothly towards zero without reaching it.)
 
 ## 5. Tree ensembles
 

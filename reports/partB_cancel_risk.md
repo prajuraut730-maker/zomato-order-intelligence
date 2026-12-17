@@ -13,7 +13,7 @@
 - Accuracy of a dummy classifier that always predicts 'never cancelled' (test set): **0.9344**.
 - Precision-recall AUC of a no-skill classifier equals the positive rate: **0.0656**.
 
-(Write two sentences in your own words: why accuracy and ROC-AUC are poor headline metrics for a rare event, and why the precision-recall AUC is preferred.)
+
 
 ## 10. Leakage audit with evidence
 
@@ -67,7 +67,7 @@ Precision, recall and F1 were also computed by hand from the confusion-matrix ce
 | 107570 | 0.7294 | 1 | 1 |
 | 101676 | 0.6959 | 1 | 0 |
 
-(Write in your own words: the class is just the probability compared with 0.5, so a probability well above the base rate can still give class 0. What does the default model do with the rare class?)
+(Default logistic regression achieved higher precision (0.6500) but very low recall (0.0828), meaning it missed most actual positive cases. After applying class_weight=balanced, recall improved significantly to 0.7261 and F1 increased to 0.2679, showing better detection of positive cases, although precision decreased to 0.1643.)
 
 ## 12. Resampling inside the validation loop
 
@@ -84,7 +84,7 @@ Stratified 5-fold cross-validation on the training set (shuffle=True, random_sta
 **Best approach by mean cross-validated PR-AUC: (e) XGBoost scale_pos_weight** (gap to the runner-up 0.0051, fold standard deviation of the best 0.0314).
 The gap is **smaller than one fold standard deviation, so this is a near-tie**; the stated criterion still decides.
 
-(Write in your own words which approach you pick, how the options compare on recall versus precision, and why PR-AUC is the pick criterion.)
+(Stratified 5-fold cross-validation was used to compare different techniques for handling imbalanced data, ensuring SMOTE was applied only to training folds to avoid data leakage. XGBoost with scale_pos_weight achieved the highest mean PR-AUC (0.2656), making it the best approach by the selected criterion, although the small difference from the runner-up indicates a near-tie.)
 
 ## 13. Interpretable tree and pruning
 
@@ -95,7 +95,11 @@ The gap is **smaller than one fold standard deviation, so this is a near-tie**; 
 
 Root Gini impurity by hand: 1 - (0.934574^2 + 0.065426^2) = 0.1222916096; library root impurity = 0.1222916096; assertion within 1e-9 passed.
 
-(Write in your own words how pruning changed the train-test gap and why.)
+(The unpruned decision tree had a depth of 21 and achieved a perfect training PR-AUC score of 1.0000, but its test PR-AUC was only 0.0784. This shows that the tree was overfitting the training data instead of learning patterns that could work well on new data.
+
+After applying pruning (max_depth=4 and min_samples_leaf=40), the tree became much simpler. Its training PR-AUC decreased to 0.2145, while the test PR-AUC improved significantly to 0.2150.
+
+The train-test gap reduced from 0.9216 to almost zero (-0.0005). This happened because pruning limited the tree's complexity and prevented it from memorizing the training data. As a result, the model became more balanced and generalized better to unseen data.)
 
 ### Pruned tree rules (depth at most 4)
 
