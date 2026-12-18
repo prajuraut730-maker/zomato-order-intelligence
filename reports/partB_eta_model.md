@@ -27,6 +27,8 @@ Linear-family models use `OneHotEncoder(drop='first')`. Design matrix (with inte
 | prep_time_min | excluded | actual kitchen time is only known after the kitchen finishes; restaurant avg_prep_min is used instead |
 | rider_load | kept | the rider is assigned when the estimate is shown, so the load is known |
 
+(I excluded prep_time_min because it is the real time the kitchen took, which is only known after the food is ready, so it cannot be used when the estimate is shown. The restaurant's average prep time (avg_prep_min) is known in advance and carries much of the same information, so I used that instead. I kept rider_load because the rider is assigned when the order is placed, so the number of orders they already carry is known at that moment.)
+
 ## 3. Linear regression and kNN
 
 ### kNN: mean 5-fold CV RMSE for each k (shuffle, seed 42)
@@ -61,6 +63,8 @@ Numeric features are standardised; baseline categories (dropped by `drop='first'
 | num__distance_km | 11.2400 | +11.24 min per 1 standard deviation of distance_km (+4.146 min per original unit) |
 | cat__weather_rain | 5.8230 | orders with weather = rain take +5.82 min versus the baseline category weather = clear, other features equal |
 
+(Heavy rain is the largest effect: an order in heavy rain takes about 13.9 minutes longer than the same order in clear weather, and ordinary rain adds about 5.8 minutes. Distance adds about 4.1 minutes per extra kilometre (11.2 minutes per standard deviation). These values are close to the pattern built into the data generator (about 14, 6 and 4.2), which suggests the model recovered the real structure. kNN was clearly worse than linear regression (cross-validated RMSE 7.27 at k = 17 against 5.41). The delivery time is almost a linear formula plus noise, so a linear model uses it directly, while kNN has to average neighbours in a space with many features.)
+
 ## 4. Regularisation
 
 Penalty strength chosen by exhaustive grid search with 5-fold CV (shuffle, seed 42) over 13 log-spaced values from 1e-4 to 100 (ElasticNet uses l1_ratio = 0.5). Mean CV RMSE per alpha:
@@ -85,7 +89,9 @@ Chosen alphas: Ridge = 1, Lasso = 0.01, ElasticNet = 0.001.
 
 With the chosen Lasso alpha, **11 of 30** coefficients are exactly zero: num__items, num__hour_sin, num__rating, num__rest_freq, cat__city_Delhi, cat__city_Mumbai, cat__city_Pune, cat__payment_mode_cod, cat__payment_mode_wallet, cat__cuisine_Pizza, cat__distance_band_medium. A zeroed dummy means that level is no different from its baseline category.
 
-**Why Lasso can zero coefficients and Ridge cannot:** (The L1 penalty has a sharp corner at zero, so the optimum can land exactly on zero, while the L2 penalty only shrinks coefficients smoothly towards zero without reaching it.)
+**Why Lasso can zero coefficients and Ridge cannot:** (Lasso adds the sum of the absolute coefficients as a penalty. That penalty keeps pulling a weak coefficient with the same force even when it is tiny, so it can end exactly at zero. Ridge adds the sum of squares, whose pull fades as a coefficient gets small, so Ridge makes coefficients small but never exactly zero.
+
+Ridge gives almost the same error as plain linear regression for every alpha up to about 3 (5.4086) and only gets worse at 100 (5.47). With about 9,500 rows and 30 features there is little overfitting for regularisation to fix. Lasso is best at alpha 0.01 (5.405), only marginally better, and then gets worse quickly: at alpha 1 the error is 6.49, and from alpha 31.6 upward every coefficient is zero and the model predicts only the mean (14.56). The 11 zeroed features are ones with no real effect on delivery time in this data: items, cash and wallet payment, three of the four city dummies, hour_sin, rating, restaurant frequency, the pizza cuisine and the medium distance band (distance itself is already in the model))
 
 ## 5. Tree ensembles
 
@@ -99,7 +105,11 @@ All fits below use the one ETA validation split (80/20 random split of the train
 | ETA validation split (20 percent) | 0.8341 |
 | Test set (reporting figure only) | 0.8304 |
 
-(The Random Forest achieved very similar R-squared scores for Out-of-Bag (0.8363) and validation (0.8341), showing that the model performs consistently on unseen data. The small difference between the two scores suggests that the model generalizes well without significant overfitting.)
+(The random forest is not overfitting: its out-of-bag R-squared (0.836) and validation R-squared (0.834) are almost identical, because each out-of-bag prediction comes from trees that did not see that row. Even so, the forest's test R-squared (0.830) is below the Lasso model's (0.857), because the data are almost linear and trees approximate straight lines in steps.
+
+Both importance rankings put distance_km first by a wide margin (impurity importance 0.70; shuffling it raises the error by 9.8 minutes), followed by avg_prep_min and the distance-times-rain interaction. They differ only at ranks 4 and 5, where rider_load and peak swap places, and the values are close (0.028 and 0.025; 0.67 and 0.70 minutes), so the disagreement is small. Impurity importance is computed on training data and tends to favour features with many split points, whereas permutation importance measures the loss of accuracy on held-out data.
+
+XGBoost stopped at 168 trees with a validation RMSE of 5.50, close to but not better than the linear models (5.41))
 
 ### Random forest: five most important features by two methods
 
@@ -146,7 +156,7 @@ No selection used the test set. Models were compared by mean 5-fold CV RMSE on t
 | R26 | 5.5507 | 0.1977 | 5.5552 |
 | R27 | 5.8293 | 0.1842 | 5.8223 |
 
-The chosen model is run **R04** (Lasso), selected by the lowest mean CV RMSE (5.405 min). It was refitted on the whole training set and evaluated once on the test set.
+The chosen model is run **R04** Lasso (cross-validated RMSE 5.405) was chosen by the stated rule, but it beat the best XGBoost from the random search (run R10, 5.516) by only 0.11 minutes, which is less than the fold standard deviation (about 0.17), so this is a near-tie. The random-search runs range from 5.52 to 5.98, so tuning mattered for XGBoost but did not take it past the linear model. The winner is also the simplest model, which gives a tiny and transparent artefact.
 
 ### Final result
 
@@ -178,7 +188,9 @@ Distance bands: short < 2 km, medium 2 to < 5 km, long >= 5 km. Orders with miss
 | distance: long (>= 5 km) | 690 | 5.6772 | 5.6803 |
 | distance missing | 91 | 14.0750 | 14.1517 |
 
-(The prediction error generally increases with delivery distance: short-distance orders have an RMSE of 4.19 minutes, medium-distance orders 4.77 minutes, and long-distance orders 5.68 minutes. This means longer deliveries are less predictable, so the estimated delivery time should ideally be displayed as a time range rather than an exact time, especially for long-distance orders.)
+(The mean residual is 0.012 minutes, so the model does not systematically over- or under-predict. The mean absolute error is 4.15 minutes, so a typical estimate is off by about 4 minutes, and an RMSE of 5.57 minutes means that, if errors are roughly normal, about 95 percent of estimates fall within roughly 11 minutes of the true time.
+
+Limitations: The model is least reliable for the 91 orders with missing distance (RMSE 14.1 minutes, about 2.5 times the overall error), because the strongest driver was replaced by the training median. Errors also grow with distance, and Pune is somewhat higher (6.2 minutes), which with 473 orders may be chance rather than a real city effect. The data are synthetic and nearly linear, so real traffic and kitchens would be much harder to predict.)
 
 ## 8. Saved artefact
 

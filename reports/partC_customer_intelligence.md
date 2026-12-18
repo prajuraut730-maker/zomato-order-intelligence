@@ -13,7 +13,9 @@ Four behavioural columns standardised; K-Means with 10 initialisations, seed 42.
 | 6 | 702.1487 | 0.0282 |
 | 7 | 667.2131 | 0.0282 |
 
-Chosen K = 3. (K = 3 is selected because the WCSS drops sharply from 3587.04 (K=2) to 900.64 (K=3), after which the reduction becomes much smaller, indicating an elbow at K=3. Additionally, K=3 has the highest Dunn index (0.3342), suggesting better-separated and more compact clusters compared with the other values of K.)
+Chosen K = 3. (K = 3 is selected because the WCSS drops sharply from 3587.04 (K=2) to 900.64 (K=3), after which the reduction becomes much smaller, indicating an elbow at K=3. Additionally, K=3 has the highest Dunn index (0.3342), suggesting better-separated and more compact clusters compared with the other values of K.
+
+From K = 4 upward the Dunn index collapses to between 0.01 and 0.03, which means that at least two clusters touch, and the further drop in WCSS (901 to 812) is small compared with the drop to K = 3. This matches the data, which were built from three behavioural groups.)
 
 ## 2. Segment profiles and PCA
 
@@ -50,7 +52,7 @@ Two-dimensional PCA coordinates of each cluster centroid:
 | Occasional budget users | -1.5106 | 0.0398 |
 | Promo-driven frequent orderers | 1.2697 | -1.2700 |
 
-(PCA is a linear technique, so it may not capture complex relationships or non-linear patterns between customer behaviours. Also, each principal component combines multiple original features, making it harder for business teams to directly understand what each component represents)
+(The first two components keep 93.9 percent of the variance, but 95 percent needs three, so a two-dimensional picture hides about 6 percent of the structure. Each component is also a mix of all four features, so a business team cannot read "PC1" directly as a customer behaviour.)
 
 ## 3. Anomaly detection
 
@@ -62,6 +64,8 @@ Cleaned orders, training and test together (11,960 rows; missing numeric values 
 | (b) IQR rule on order_value_inr | 156 | 120 | 0.7692 | 1.0000 | 0.8696 |
 | Isolation forest (contamination 0.01) | 120 | 117 | 0.9750 | 0.9750 | 0.9750 |
 
+(All three methods find most of the injected anomalies because they are extreme: 14,000 to 40,000 INR against a normal basket under about 2,000 (the training IQR fence is 2,059). The IQR rule is the least precise because its fence is tight and it also flags 36 genuinely large but normal orders.)
+
 ## 4. Sensitivity of the isolation forest
 
 | method | flagged | true positives | precision | recall | F1 |
@@ -72,7 +76,7 @@ Cleaned orders, training and test together (11,960 rows; missing numeric values 
 
 Skewness of order_value_inr (all cleaned orders) = 10.455.
 
-(In at most 120 words: which method you would deploy, judging from your own table, and when a z-score rule fails (strong skew, masking of the mean and standard deviation by many extreme values) and whether those conditions are present here.)
+(I would deploy the z-score rule on order_value_inr: it flagged exactly 120 orders, all true anomalies (precision, recall and F1 of 1.0). The IQR rule also found all 120 but flagged 36 normal orders too (precision 0.77). The isolation forest missed 3 at contamination 0.01 and depends on guessing that rate: at 0.005 recall fell to 0.50, at 0.02 precision fell to 0.50. A z-score rule fails when strong skew or many extreme values inflate the mean and standard deviation (masking). Skew is present here (10.455), but masking is not: only 1% of orders are extreme and far above the rest, so the rule may not hold if anomalies were more common.)
 
 ## 5. Item-based collaborative filtering
 
@@ -86,7 +90,9 @@ Skewness of order_value_inr (all cleaned orders) = 10.455.
 | global-mean predictor | 1.1751 |
 | item-based collaborative filtering | 1.0055 |
 
-(Item-based collaborative filtering achieved a lower test RMSE of 1.0055 compared with 1.1751 for the global-mean predictor, indicating better rating predictions. Despite the high data sparsity of 91.79%, it performs better by using similarities between restaurants and users' past ratings to make personalised recommendations.)
+(Item-based collaborative filtering achieved a lower test RMSE of 1.0055 compared with 1.1751 for the global-mean predictor, indicating better rating predictions. Despite the high data sparsity of 91.79%, it performs better by using similarities between restaurants and users' past ratings to make personalised recommendations.
+
+ Users have only about 6.6 ratings each on average (5.3 in the training part), so each prediction rests on few neighbours; even so, the item-based RMSE is about 14 percent lower than the global mean. User 3 has only three ratings, so every prediction equals the user's mean of 4.0 and the list (1, 11, 12, 13, 14) is decided only by the tie-break on restaurant_id; this is the cold-start problem and the list carries no real information. User 1's best predicted ratings are only about 2.3 to 2.5, so the model expects this user to be lukewarm about any unseen restaurant, while user 2's are above 4.6.)
 
 ### Top-5 recommendations (refit on all ratings; restaurants the user already rated are excluded)
 
