@@ -1,6 +1,11 @@
 # Part E: Serving, MLOps and responsible AI
 
-<!-- BEGIN latency -->
+## Overview
+
+The Part B models and the Part D assistant are served by a FastAPI app (app/main.py) with six endpoints: GET /, GET /health, GET /info, POST /predict/eta, POST /predict/cancel-risk and POST /support/ask. Request bodies are validated with Pydantic (items at least 1, weather limited to clear, rain and heavy_rain), so invalid input returns 422. The models load once at start-up, and both saved pipelines start with build_features, so training and serving cannot drift apart. tests/api_checks.py shows that the API equals the offline pipelines to within 1e-9 on five test rows, that invalid bodies return 422 and that an injection attempt is refused.
+
+Three release gates (mlops/pipeline_gates.py) check data quality, model quality and outputs; one passing run (exit status 0) and one deliberately failing run with a constant distance_km (exit status 1) are in docs/verification_log.md. The Docker image installs the smaller requirements-api.txt. Each prediction writes one JSON log line without request bodies or personal data, and mlops/monitoring.py keeps a counter, a gauge and latency percentiles. The full evidence is in docs/verification_log.md.
+
 ## 3. Latency and metrics (200 simulated requests through the test client)
 
 100 requests to /predict/eta and 100 to /predict/cancel-risk, built from random test rows (seed 42). Latency is measured inside the service per request.
@@ -17,7 +22,7 @@
 | total errors (counter) | 0.0000 |
 | share flagged in the last 100 cancel-risk predictions (gauge) | 0.1300 |
 
-P99 latency is important because average latency can hide performance issues affecting a small percentage of users.P50 is 17.4 ms but P99 is 24.3 ms.verage hides the slowest requests, and the slowest 1 percent are what some customers actually experience.
+P99 matters more than the average because the average hides the slowest requests, and the slowest 1 percent are what some customers actually experience; here P50 is 17.4 ms while P99 is 24.3 ms.
 
 ### 20 sample lines of logs/predictions.jsonl (no request bodies, no personal data)
 
@@ -74,6 +79,9 @@ Reference = `data/train.csv` (9,568 rows). KS test and PSI (10 bins on reference
 | promo_used | 1 | 0.0080 | 0.9996 | 0.0000 | no drift |
 | weather (clear, rain, heavy_rain, missing) | 4 | n/a | n/a | 0.2326 | significant drift |
 
+In the unshifted comparison every PSI is at most 0.0025 and every KS p-value is above 0.83, so the test data look like the training data. In the shifted copy distance_km has PSI 4.90 and a KS statistic of 0.62 (p is about 0): adding 4 km moves almost the whole distribution outside the reference bins. Weather reaches PSI 0.23, just above the 0.2 line, after heavy rain rises from 7.7 to 25 percent of orders. The features I did not change stay at no drift, so the checks flag only what really moved. promo_used collapses to one bin because it has only the values 0 and 1, so its PSI is 0 by definition.
+
+Retraining rule: review a feature when its PSI reaches 0.1, and retrain when a model input stays above 0.2 for a full week of data (not a single day). Before releasing a retrained model I would first rule out a data-pipeline error and compare the new model with the current one on the same recent orders, and then pass it through the release gates.
 
 <!-- END drift -->
 
@@ -97,7 +105,9 @@ Reference = `data/train.csv` (9,568 rows). KS test and PSI (10 bins on reference
 | selection ratio (min / max selection rate) | 0.8189 |
 | flagged (ratio below 0.80)? | no |
 
-(The numbers of actual cancellations per city are small, so each rate is noisy. Then one mitigation and its trade-off, for example a per-city threshold, which can equalise selection but may raise the total cost.)
+(The selection rate ranges from 0.162 (Delhi) to 0.198 (Mumbai), a selection ratio of 0.819, just above the 0.80 line, so nothing is flagged; the demographic parity difference is 0.036 and the equal-opportunity difference is 0.094 (true-positive rate 0.56 in Pune against 0.66 in Hyderabad and Mumbai). Each city has only 25 to 41 actual cancellations, so a true-positive rate has a standard error of roughly 0.08 to 0.10: the 0.094 gap is about one standard error and I cannot call it real. Part of the selection gap may be legitimate, because Mumbai also had the highest cancellation rate in Part A (7.3 percent in clear weather against 5.1 percent in Pune). So these numbers give no evidence of unfairness, but also too little data to prove fairness.
+
+One mitigation is a separate threshold per city to equalise selection rates. The trade-off is that a single cost-optimal threshold would no longer be used, so the total cost would rise, and thresholds fitted on about 30 positives per city would be unstable. A simpler option is to drop city from the cancellation features, since city made no difference to delivery time in Part A; the cost is a small possible loss of accuracy.)
 
 ### (ii) Privacy: classification of every column and key
 
@@ -155,4 +165,5 @@ The lower band edge is the cost-optimal threshold from the Stage 2 sweep (0.58).
 | human support call | p >= 0.87 | 15.4682 | 0.6216 | 87.7926 |
 
 Total cost of this policy on the test set: INR 5217 per 1,000 orders.
-<!-- END responsible -->
+
+(The human-call band is small: about 15 orders per 1,000 (roughly 37 calls on the 2,392 test orders), and 62 percent of them really cancel, so staff time goes where it is most useful. The message band carries most of the flagging cost (INR 2,069) because 82 percent of its flags are false alarms, while the no-action band's INR 3,060 is the cost of the cancellations the model misses (about 25 per 1,000 orders). The total of INR 5,217 equals the test cost at threshold 0.58, because splitting the flagged orders into messages and calls changes only who contacts the customer. A human call costs more than the INR 15 used here, so the real cost is somewhat higher.)

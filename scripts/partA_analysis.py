@@ -98,7 +98,7 @@ text_vals = int(dd["order_value_inr"].astype(str).str.contains("INR").sum())
 outside = int(((clean.order_ts < "2026-01-01 00:00") | (clean.order_ts > "2026-04-30 23:59")).sum())
 dq = pd.DataFrame([
     ["accuracy", "impossible item counts (0) and negative distances (-1)", impossible, "step 4"],
-    ["completeness", f"missing values in 4 columns ({miss_cells} cells, incl. {na_text} text NA)", miss_cells, "step 2 (NA to missing), imputation"],
+    ["completeness", f"missing values in 4 columns ({miss_cells + na_text} cells: {miss_cells} empty plus {na_text} text NA)", miss_cells + na_text, "step 2 (NA to missing), imputation"],
     ["consistency", "two date formats (DD/MM/YYYY rows)", slash_dates, "step 3"],
     ["consistency", "city case, spaces and Bangalore spelling", city_bad, "step 2"],
     ["consistency", "order value stored as text (INR 1,240)", text_vals, "step 3"],

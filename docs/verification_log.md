@@ -39,10 +39,11 @@ PASS  model gate (ETA RMSE 5.569 vs baseline 14.750; cancel PR-AUC 0.336 vs 2 x 
 PASS  output gate (labels [0, 1], ETA min 22.0 min)
 RELEASE BLOCKED
 exit status: 1
-```
 
-**Why the minority threshold is configurable:** 
+**Why the minority threshold is configurable:** A naturally rare event such as a cancellation (6.5 percent here) legitimately has a small minority share, so a fixed high limit would reject good data; the limit is therefore a parameter (default 5 percent, and this data is only just above it) that should be relaxed for events that are rarer still.
+
 <!-- BEGIN latency -->
+
 ## 3. Latency and metrics (200 simulated requests through the test client)
 
 100 requests to /predict/eta and 100 to /predict/cancel-risk, built from random test rows (seed 42). Latency is measured inside the service per request.
@@ -59,7 +60,7 @@ exit status: 1
 | total errors (counter) | 0.0000 |
 | share flagged in the last 100 cancel-risk predictions (gauge) | 0.1300 |
 
-P99 latency is important because average latency can hide performance issues affecting a small percentage of users.P50 is 17.4 ms but P99 is 24.3 ms.verage hides the slowest requests, and the slowest 1 percent are what some customers actually experience.
+P99 matters more than the average because the average hides the slowest requests, and the slowest 1 percent are what some customers actually experience; here P50 is 17.4 ms while P99 is 24.3 ms.
 
 ### 20 sample lines of logs/predictions.jsonl (no request bodies, no personal data)
 
@@ -86,24 +87,31 @@ P99 latency is important because average latency can hide performance issues aff
 {"timestamp": "2026-12-14T15:33:15.996+00:00", "model_version": "cancel-ad36cd99", "endpoint": "/predict/cancel-risk", "prediction": 1, "confidence": 0.7909, "latency_ms": 15.454}
 ```
 <!-- END latency -->
+
 ## 4. Docker
 
-The `Dockerfile` uses a slim Python base (`python:3.12-slim`), sets the working directory `/app`, copies and installs
-the requirements before copying the code (so the dependency layer is cached), and starts Uvicorn on port 8000 with
-host 0.0.0.0. : a first build with the full `requirements.txt` pulled PyTorch and other large
-packages and was stopped after about 56 minutes, so the image now installs `requirements-api.txt`, the subset the
-API needs, and the first attempts after that failed with a DNS error until Docker's DNS servers were set.)
+The Dockerfile uses a slim Python base (python:3.12-slim), sets the working directory /app, copies and installs the requirements before copying the code (so the dependency layer is cached), and starts Uvicorn on port 8000 with host 0.0.0.0. A first build with the full requirements.txt pulled PyTorch and other large packages and was stopped after about 56 minutes, so the image installs requirements-api.txt, the subset the API needs. Later attempts failed with a DNS error (no such host) until DNS servers were set in Docker Desktop's engine settings.
 
 ```text
 PS> docker build -t zomato-api .
-zomato-api
+#10 naming to docker.io/library/zomato-api:latest done
+#10 unpacking to docker.io/library/zomato-api:latest 0.1s done
+#10 DONE 0.9s
 
 PS> docker run -d -p 8000:8000 --name zomato-api zomato-api
+e7095d657140416f78bec8f2b95116f45123249719822952dbed6945d6f662b8
+
+PS> docker ps --filter name=zomato-api
+CONTAINER ID   IMAGE        COMMAND                  CREATED         STATUS                  PORTS                                         NAMES
+e7095d657140   zomato-api   "uvicorn app.main:ap…"   2 seconds ago   Up Less than a second   0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp   zomato-api
 
 PS> Invoke-RestMethod http://localhost:8000/health
 status
 ------
 ok
+
+PS> docker rm -f zomato-api
+zomato-api
 ```
 
 `/support/ask` inside the container is not expected to answer: the Chroma store and the model downloads are not part
